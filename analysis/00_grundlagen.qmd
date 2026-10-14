@@ -2,4 +2,96 @@
 title: "00_grundlagen"
 format: html
 ---
+#Erkundung
+## Pakete laden
+```{r}
+library(sf)
+library(leaflet)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+```
 
+##Daten einlesen
+
+```{r}
+daten_b4_rev <- st_read("../data/rohdaten/ag-b-00.03-37-area-all-gpkg.gpkg")
+daten_af_rev <- st_read("../data/rohdaten/arealstatistik-zeitreihe_2056.gpkg")
+
+#st_layers("../data/rohdaten/swissBOUNDARIES3D_1_5_LV95_LN02.gpkg")
+
+boundaries <- st_read("../data/rohdaten/swissBOUNDARIES3D_1_5_LV95_LN02.gpkg", layer = "tlm_kantonsgebiet")
+```
+
+##Auf Untersuchungsgebiet zuschneiden
+
+```{r}
+untersuchungsgebiet <- subset(
+  boundaries,
+  name %in% c("Solothurn", "Luzern", "Aargau", "Jura",
+              "Basel-Landschaft", "Basel-Stadt")
+)
+
+daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_within())
+daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
+```
+##Wertebereiche Prüfen
+```{r}
+str(daten_af_rev_clipped)
+str(daten_b4_rev_clipped)
+
+#Histogramm Revisionsstatus unrevidierte Daten ;)
+# ggplot()+ theme_minimal() + 
+#   geom_histogram(data=daten_b4_rev_clipped, aes(x=REVISION25),binwidth =1,color="white")+
+#   labs(title = "Revisionsstatus der Punkte",x="Revisionsstatus",y = "Anzahl Punkte", caption ="Daten: Arealstatistik vor R4")
+
+#Histogramm Revisionstatus
+ggplot()+ theme_minimal() + 
+  geom_histogram(data=daten_af_rev_clipped, aes(x=REVISION),binwidth =1,color="white")+
+  labs(title = "Revisionsstatus der Punkte",x="Revisionsstatus",y = "Anzahl Punkte", caption ="Daten: Arealstatistik nach R4")
+
+ggplot() +
+  theme_minimal() +
+  geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ25)), size = 0.8) +
+  coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+  labs(title = "Flugjahr pro Punkt in AS25",
+       color = "Flugjahr",
+       x = "E [m]", y = "N [m]",
+       caption = "Daten: Arealstatistik nach R4")
+
+ggplot() +
+  theme_minimal() +
+  geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ18)), size = 0.8) +
+  coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+  labs(title = "Flugjahr pro Punkt in AS18",
+       color = "Flugjahr",
+       x = "E [m]", y = "N [m]",
+       caption = "Daten: Arealstatistik nach R4")
+
+ggplot() +
+  theme_minimal() +
+  geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ09)), size = 0.8) +
+  coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+  labs(title = "Flugjahr pro Punkt in AS09",
+       color = "Flugjahr",
+       x = "E [m]", y = "N [m]",
+       caption = "Daten: Arealstatistik nach R4")
+
+ggplot() +
+  theme_minimal() +
+  geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ97)), size = 0.8) +
+  coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+  labs(title = "Flugjahr pro Punkt in AS97",
+       color = "Flugjahr",
+       x = "E [m]", y = "N [m]",
+       caption = "Daten: Arealstatistik nach R4")
+
+ggplot() +
+  theme_minimal() +
+  geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ85)), size = 0.8) +
+  coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+  labs(title = "Flugjahr pro Punkt in AS85",
+       color = "Flugjahr",
+       x = "E [m]", y = "N [m]",
+       caption = "Daten: Arealstatistik nach R4")
+```
