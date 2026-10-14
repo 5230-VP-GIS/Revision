@@ -49,5 +49,10 @@ po/*~
 # RStudio Connect folder
 rsconnect/
 
-# Geopackage
+# Data
 *.gpkg
+*.parquet
+
+# Data Directories
+data/raw/
+data/processed/
