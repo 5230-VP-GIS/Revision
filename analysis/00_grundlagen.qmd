@@ -134,28 +134,6 @@ p25 <- plot_fj("FJ25", "AS25")
 ```{r}
 # testen ob es doppelte ID's gibt
 anyDuplicated(daten_af_rev_clipped$RELI); anyDuplicated(daten_b4_rev_clipped$RELI)
-# lang machen
-daten_a   <- daten_b4_rev_clipped
-daten_b   <- daten_af_rev_clipped
-id_spalte <- "RELI"
-attribute <- c("AS85_72","AS85_27","AS85_17", "AS97_72","AS97_27","AS97_17", "AS09_72","AS09_27","AS09_17", "AS18_72","AS18_27","AS18_17")  # Attribute, die verglichen werden
-
-lang <- function(daten, wertname) {
-  daten |>
-    st_drop_geometry() |>
-    select(all_of(c(id_spalte, attribute))) |>
-    mutate(across(all_of(attribute), as.character)) |>
-    pivot_longer(all_of(attribute), names_to = "attribut", values_to = wertname)
-}
-
-library(sf)
-library(dplyr)
-library(tidyr)
-library(ggplot2)
-library(RColorBrewer)
-
-# Prüfen, ob es doppelte IDs gibt (0 = keine)
-anyDuplicated(daten_af_rev_clipped$RELI); anyDuplicated(daten_b4_rev_clipped$RELI)
 
 daten_a   <- daten_b4_rev_clipped   # vor Revision 4 (Ausgabe 2024)
 daten_b   <- daten_af_rev_clipped   # nach Revision 4 (Ausgabe 2026)
@@ -204,3 +182,4 @@ ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
        x = "Erhebung der Arealstatistik", y = "Anzahl revidierter Punkte",
        fill = NULL)
 ```
+
