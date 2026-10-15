@@ -5,11 +5,13 @@ format: html
 #Erkundung
 ## Pakete laden
 ```{r}
+#install.packages("patchwork")
 library(sf)
 library(leaflet)
 library(dplyr)
 library(ggplot2)
 library(tidyr)
+library(patchwork)
 ```
 
 ##Daten einlesen
@@ -35,7 +37,7 @@ untersuchungsgebiet <- subset(
 daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_within())
 daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
 ```
-##Wertebereiche Prüfen
+##Massproduce Erkundungsvisualisierungen
 ```{r}
 str(daten_af_rev_clipped)
 str(daten_b4_rev_clipped)
@@ -50,6 +52,7 @@ ggplot()+ theme_minimal() +
   geom_histogram(data=daten_af_rev_clipped, aes(x=REVISION),binwidth =1,color="white")+
   labs(title = "Revisionsstatus der Punkte",x="Revisionsstatus",y = "Anzahl Punkte", caption ="Daten: Arealstatistik nach R4")
 
+#Flugjahre pro AS plotten
 ggplot() +
   theme_minimal() +
   geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ25)), size = 0.8) +
@@ -94,4 +97,31 @@ ggplot() +
        color = "Flugjahr",
        x = "E [m]", y = "N [m]",
        caption = "Daten: Arealstatistik nach R4")
+
+
+# Flugjahre pro AS in einem kombinierten Diagramm plotten
+plot_fj <- function(spalte, titel) {
+  ggplot() +
+    theme_minimal() +
+    theme(axis.text = element_blank(),
+          axis.ticks = element_blank(),
+          legend.background = element_rect(
+            fill = "white",
+            linewidth = 4,
+            colour = "white")) +
+    geom_sf(data = daten_af_rev_clipped,
+            aes(color = factor(.data[[spalte]])), size = 0.8) +
+    coord_sf(crs = st_crs(2056), datum = st_crs(2056)) +
+    labs(title = titel, color = "Flugjahr", x = NULL, y = NULL)
+}
+
+p85 <- plot_fj("FJ85", "AS85")
+p97 <- plot_fj("FJ97", "AS97")
+p09 <- plot_fj("FJ09", "AS09")
+p18 <- plot_fj("FJ18", "AS18")
+p25 <- plot_fj("FJ25", "AS25")
+
+(p85 | p97 | p09) / (p18 | p25) +
+  plot_annotation(title = "Flugjahr pro Punkt",
+                  caption = "Daten: Arealstatistik nach R4")
 ```
