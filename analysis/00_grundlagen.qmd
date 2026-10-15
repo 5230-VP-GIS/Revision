@@ -6,12 +6,14 @@ format: html
 ## Pakete laden
 ```{r}
 #install.packages("patchwork")
+#install.packages("RColorBrewer")
 library(sf)
 library(leaflet)
 library(dplyr)
 library(ggplot2)
 library(tidyr)
 library(patchwork)
+library(RColorBrewer)
 ```
 
 ##Daten einlesen
@@ -51,8 +53,10 @@ str(daten_b4_rev_clipped)
 ggplot()+ theme_minimal() + 
   geom_histogram(data=daten_af_rev_clipped, aes(x=REVISION),binwidth =1,color="white")+
   labs(title = "Revisionsstatus der Punkte",x="Revisionsstatus",y = "Anzahl Punkte", caption ="Daten: Arealstatistik nach R4")
+```
 
 #Flugjahre pro AS plotten
+```{r}
 ggplot() +
   theme_minimal() +
   geom_sf(data = daten_af_rev_clipped, aes(color = factor(FJ25)), size = 0.8) +
@@ -124,4 +128,79 @@ p25 <- plot_fj("FJ25", "AS25")
 (p85 | p97 | p09) / (p18 | p25) +
   plot_annotation(title = "Flugjahr pro Punkt",
                   caption = "Daten: Arealstatistik nach R4")
+```
+
+##Änderungen pro Arealstatistik
+```{r}
+# testen ob es doppelte ID's gibt
+anyDuplicated(daten_af_rev_clipped$RELI); anyDuplicated(daten_b4_rev_clipped$RELI)
+# lang machen
+daten_a   <- daten_b4_rev_clipped
+daten_b   <- daten_af_rev_clipped
+id_spalte <- "RELI"
+attribute <- c("AS85_72","AS85_27","AS85_17", "AS97_72","AS97_27","AS97_17", "AS09_72","AS09_27","AS09_17", "AS18_72","AS18_27","AS18_17")  # Attribute, die verglichen werden
+
+lang <- function(daten, wertname) {
+  daten |>
+    st_drop_geometry() |>
+    select(all_of(c(id_spalte, attribute))) |>
+    mutate(across(all_of(attribute), as.character)) |>
+    pivot_longer(all_of(attribute), names_to = "attribut", values_to = wertname)
+}
+
+library(sf)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(RColorBrewer)
+
+# Prüfen, ob es doppelte IDs gibt (0 = keine)
+anyDuplicated(daten_af_rev_clipped$RELI); anyDuplicated(daten_b4_rev_clipped$RELI)
+
+daten_a   <- daten_b4_rev_clipped   # vor Revision 4 (Ausgabe 2024)
+daten_b   <- daten_af_rev_clipped   # nach Revision 4 (Ausgabe 2026)
+id_spalte <- "RELI"
+attribute <- c("AS85_72","AS85_27","AS85_17", "AS97_72","AS97_27","AS97_17",
+               "AS09_72","AS09_27","AS09_17", "AS18_72","AS18_27","AS18_17")
+
+# lang machen: eine Zeile pro Punkt und Attribut
+lang <- function(daten, wertname) {
+  daten |>
+    st_drop_geometry() |>
+    select(all_of(c(id_spalte, attribute))) |>
+    mutate(across(all_of(attribute), as.character)) |>
+    pivot_longer(all_of(attribute), names_to = "attribut", values_to = wertname)
+}
+
+vergleich <- inner_join(lang(daten_a, "wert_a"),
+                        lang(daten_b, "wert_b"),
+                        by = c(id_spalte, "attribut"))
+
+unterschiede <- vergleich |>
+  group_by(attribut) |>
+  summarise(anzahl = sum(wert_a != wert_b | xor(is.na(wert_a), is.na(wert_b)),
+                         na.rm = TRUE))
+
+plotdaten <- unterschiede |>
+  mutate(
+    erhebung = factor(substr(attribut, 3, 4),
+                      levels = c("85", "97", "09", "18"),
+                      labels = c("1979/85", "1992/97", "2004/09", "2013/18")),
+    stufe = factor(sub(".*_", "", attribut),
+                   levels = c("72", "27", "17"),
+                   labels = c("72 Grundkategorien", "27 Klassen", "17 Klassen"))
+  )
+
+abstand <- position_dodge(width = 0.75)   # < 1 = Lücke zwischen den Erhebungen
+
+ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
+  geom_col(position = abstand, width = 0.65) +   # < 0.75 = kleine Lücke zwischen den Balken
+  geom_text(aes(label = anzahl), position = abstand, vjust = -0.4, size = 3) +
+  scale_fill_manual(values = brewer.pal(5, "Blues")[c(5, 4, 3)]) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+  theme_minimal() +
+  theme(panel.grid.major.x = element_blank(), legend.position = "top") +
+  labs(title = "Anzahl revidierter Punkte nach Erhebung und NOAS04-Stufe",
+       x = "Erhebung der Arealstatistik", y = "Anzahl revidierter Punkte",
+       fill = NULL)
 ```
