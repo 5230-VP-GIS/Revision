@@ -220,3 +220,76 @@ ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = stufe)) +
        x = "Erhebung der Arealstatistik", y = "Anzahl neu revidierter Punkte",
        fill = NULL)
 ```
+
+## Anteil neu revidierter Punkte pro Hexagon
+```{r}
+karte <- daten_b |>
+  select(RELI) |>
+  left_join(erstmals |> filter(stufe == "72") |> select(RELI, nr), by = "RELI") |>
+  mutate(erhebung = factor(nr, levels = 1:4,
+                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")))
+
+ggplot() +
+  geom_sf(data = filter(karte, is.na(erhebung)), color = "grey85", size = 0.3) +
+  geom_sf(data = filter(karte, !is.na(erhebung)), aes(color = erhebung), size = 0.9) +
+  scale_color_viridis_d(end = 0.9) +
+  theme_void() +
+  labs(title = "Durch Revision 4 veränderte Punkte",
+       subtitle = "Farbe = erste Erhebung mit Abweichung, grau = unverändert",
+       color = NULL)
+
+# Zellgrösse aus der Gebietsbreite ableiten: ca. 40 Zellen über die ganze Breite
+bb <- st_bbox(daten_b)
+zellgroesse <- unname(round((bb["xmax"] - bb["xmin"]) / 40, -2))
+min_punkte  <- 10   # Randzellen mit weniger Punkten ausblenden
+
+# 1. Raster erzeugen (square = TRUE für Quadrate)
+raster <- st_make_grid(daten_b, cellsize = zellgroesse, square = FALSE) |>
+  st_sf(geometry = _) |>
+  mutate(zelle = row_number())
+
+# 2. Jeden Punkt einer Zelle zuordnen
+punkt_zelle <- st_join(daten_b |> select(RELI), raster) |>
+  st_drop_geometry() |>
+  distinct(RELI, .keep_all = TRUE)    # Punkte auf Zellgrenzen nur einmal zählen
+
+# 3. Pro Punkt und Erhebung: neu revidiert ja/nein
+erst72 <- erstmals |> filter(stufe == "72") |> select(RELI, nr_erst = nr)
+
+status <- vergleich |>
+  filter(endsWith(attribut, "_72")) |>
+  mutate(nr         = match(substr(attribut, 3, 4), reihenfolge),
+         abweichung = coalesce(wert_a != wert_b, FALSE) | xor(is.na(wert_a), is.na(wert_b))) |>
+  left_join(erst72, by = "RELI") |>
+  mutate(neu = coalesce(nr == nr_erst, FALSE))
+
+# 4. Anteil pro Zelle und Erhebung, Randzellen mit wenigen Punkten weglassen
+anteile <- status |>
+  inner_join(punkt_zelle, by = "RELI") |>
+  group_by(zelle, nr) |>
+  summarise(anteil = mean(neu), n = n(), .groups = "drop") |>
+  filter(n >= min_punkte)
+
+karte_hex <- raster |>
+  inner_join(anteile, by = "zelle") |>
+  mutate(erhebung = factor(nr, levels = 1:4,
+                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")))
+
+# Obergrenze der Farbskala: 95 %-Quantil der Zellen mit Revisionen
+obergrenze <- quantile(anteile$anteil[anteile$anteil > 0], 0.95)
+
+# 5. Karte
+ggplot(karte_hex) +
+  geom_sf(aes(fill = anteil), color = NA) +
+  facet_wrap(~ erhebung, ncol = 2) +
+  scale_fill_gradient(low = "grey90", high = "#08306b",
+                      limits = c(0, obergrenze), oob = scales::squish,
+                      labels = scales::label_percent(accuracy = 1),
+                      name = "Anteil") +
+  theme_void() +
+  labs(title = "Anteil neu revidierter Punkte pro Hexagon",
+       subtitle = paste0(zellgroesse, " m Kantenabstand, Zellen mit mind. ",
+                         min_punkte, " Punkten; dunkelste Farbe = ",
+                         scales::percent(obergrenze, accuracy = 1), " und mehr"),
+       caption = "Daten: Arealstatistik nach R4")
+````
