@@ -183,3 +183,40 @@ ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
        fill = NULL)
 ```
 
+##Änderungen exklusiv pro Arealstatistik
+
+```{r}
+reihenfolge <- c("85", "97", "09", "18")
+
+# Pro Punkt und Stufe nur die erste Erhebung behalten, in der er abweicht
+erstmals <- vergleich |>
+  mutate(nr        = match(substr(attribut, 3, 4), reihenfolge),
+         stufe     = sub(".*_", "", attribut),
+         revidiert = coalesce(wert_a != wert_b, FALSE) | xor(is.na(wert_a), is.na(wert_b))) |>
+  filter(revidiert) |>
+  group_by(across(all_of(c(id_spalte, "stufe")))) |>
+  filter(nr == min(nr)) |>
+  ungroup()
+
+plotdaten_erstmals <- erstmals |>
+  count(nr, stufe, name = "anzahl") |>
+  complete(nr = 1:4, stufe = c("72", "27", "17"), fill = list(anzahl = 0)) |>
+  mutate(erhebung = factor(nr, levels = 1:4,
+                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")),
+         stufe    = factor(stufe, levels = c("72", "27", "17"),
+                           labels = c("72 Grundkategorien", "27 Klassen", "17 Klassen")))
+
+abstand <- position_dodge(width = 0.75)
+
+ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = stufe)) +
+  geom_col(position = abstand, width = 0.65) +
+  geom_text(aes(label = anzahl), position = abstand, vjust = -0.4, size = 3) +
+  scale_fill_manual(values = brewer.pal(5, "Blues")[c(5, 4, 3)]) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+  theme_minimal() +
+  theme(panel.grid.major.x = element_blank(), legend.position = "top") +
+  labs(title = "Neu revidierte Punkte nach Erhebung und NOAS04-Stufe",
+       subtitle = "Jeder Punkt wird nur in der ersten Erhebung gezählt, in der er abweicht",
+       x = "Erhebung der Arealstatistik", y = "Anzahl neu revidierter Punkte",
+       fill = NULL)
+```
