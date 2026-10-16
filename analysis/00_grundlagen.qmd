@@ -2,7 +2,7 @@
 title: "00_grundlagen"
 format: html
 ---
-#Erkundung
+# Erkundung
 ## Pakete laden
 ```{r}
 #install.packages("patchwork")
@@ -16,7 +16,7 @@ library(patchwork)
 library(RColorBrewer)
 ```
 
-##Daten einlesen
+## Daten einlesen
 
 ```{r}
 daten_b4_rev <- st_read("../data/rohdaten/ag-b-00.03-37-area-all-gpkg.gpkg")
@@ -27,7 +27,7 @@ daten_af_rev <- st_read("../data/rohdaten/arealstatistik-zeitreihe_2056.gpkg")
 boundaries <- st_read("../data/rohdaten/swissBOUNDARIES3D_1_5_LV95_LN02.gpkg", layer = "tlm_kantonsgebiet")
 ```
 
-##Auf Untersuchungsgebiet zuschneiden
+## Auf Untersuchungsgebiet zuschneiden
 
 ```{r}
 untersuchungsgebiet <- subset(
@@ -39,7 +39,7 @@ untersuchungsgebiet <- subset(
 daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_within())
 daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
 ```
-##Massproduce Erkundungsvisualisierungen
+## Massproduce Erkundungsvisualisierungen
 ```{r}
 str(daten_af_rev_clipped)
 str(daten_b4_rev_clipped)
@@ -55,7 +55,7 @@ ggplot()+ theme_minimal() +
   labs(title = "Revisionsstatus der Punkte",x="Revisionsstatus",y = "Anzahl Punkte", caption ="Daten: Arealstatistik nach R4")
 ```
 
-#Flugjahre pro AS plotten
+# Flugjahre pro AS plotten
 ```{r}
 ggplot() +
   theme_minimal() +
@@ -130,7 +130,7 @@ p25 <- plot_fj("FJ25", "AS25")
                   caption = "Daten: Arealstatistik nach R4")
 ```
 
-##Änderungen pro Arealstatistik
+## Änderungen pro Arealstatistik
 ```{r}
 # testen ob es doppelte ID's gibt
 anyDuplicated(daten_af_rev_clipped$RELI); anyDuplicated(daten_b4_rev_clipped$RELI)
@@ -183,7 +183,7 @@ ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
        fill = NULL)
 ```
 
-##Änderungen exklusiv pro Arealstatistik
+## Änderungen exklusiv pro Arealstatistik
 
 ```{r}
 reihenfolge <- c("85", "97", "09", "18")
