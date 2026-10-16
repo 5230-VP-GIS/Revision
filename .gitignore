@@ -57,8 +57,7 @@ rsconnect/
 *.parquet
 
 # Data Directories
-data/raw/
-data/processed/
+data/rohdaten
 
 # macOS
 .DS_Store
