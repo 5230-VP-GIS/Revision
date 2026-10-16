@@ -292,4 +292,4 @@ ggplot(karte_hex) +
                          min_punkte, " Punkten; dunkelste Farbe = ",
                          scales::percent(obergrenze, accuracy = 1), " und mehr"),
        caption = "Daten: Arealstatistik nach R4")
-````
+```
