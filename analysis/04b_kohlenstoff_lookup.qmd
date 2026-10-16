@@ -1,0 +1,59 @@
+---
+title: "Kohlenstoff-Nachschlagetabelle (NIR-Tab. 6-4)"
+format: html
+---
+
+```{r}
+#| warning: false # Ausblenden der Warnmeldungen
+
+library(dplyr)
+library(tidyr) # Formatierung Tabellen
+library(knitr) # für kable() -> Formatierung Tabellen
+library(here)  # Pfad ab Hauptordner des Repos, weil das qmd in analysis/ liegt
+
+# Kohlenstofftabelle einlesen
+c_vorrat <- read.csv(file = here("data", "lookup", "kohlenstoff_6-4.csv"),
+                     header = T, sep = ",")
+```
+
+## Quelle und Entscheide
+
+- **Quelle:** BAFU (2026), NID Kap. 6, Tab. 6-4. Jährlich variierende Werte aus Tab. 6-16, 6-17 (Wald), 6-23 (Ackerland), 6-26, 6-27 (Dauergrünland).
+- **Endjahr-Regel:** Pro Periode gelten die Werte des Endjahres.
+- **Total:** `c_total_mineral` = Biomasse + Totholz + Streu + Mineralboden. Organischer Boden nur zur Information (0.79 % der Fläche), alle Punkte gelten als Mineralboden.
+- **Nicht-Wald:** Totholz und Streu = 0.
+- **«alle»:** nicht nach Region bzw. Höhenzone stratifiziert (n.s.).
+
+## Überblick über den Datensatz
+
+```{r}
+# ohne Spalte Quelle
+head(select(c_vorrat, -quelle)) |> kable()
+
+# Kennzahlen pro Spalte (Min, Max, Mittelwert …)
+summary(select(c_vorrat, starts_with("c_"))) |> kable()
+```
+
+## Beispiel
+### Jährlich variierende Kohlenstoffvorräte: Wald (Jura), Ackerland und Dauergrünland in Höhenzone Z1
+
+```{r}
+#| tbl-cap: "Wald Jura (L1), Ackerland und Dauergrünland, Höhenzone Z1, in t C/ha"
+
+c_vorrat |>
+  # Nur Höhenzone Z1 und die drei Klassen mit jährlich variierenden Werten
+  filter(hoehenzone == "Z1",
+         (cc == 12 & nfi_region == "L1") | cc %in% c(21, 31)) |> # %in% prüft ob in Liste enthalten
+  # Lesbaren Namen für jede CC vergeben (mutate erstellt eine neue Spalte)
+  mutate(klasse = case_when(cc == 12 ~ "Wald (Jura)",
+                            cc == 21 ~ "Ackerland",
+                            cc == 31 ~ "Dauergrünland")) |>
+  # Nur Klasse, Jahr und Total behalten
+  select(klasse, jahr, c_total_mineral) |>
+  # Jahre vorher als Zeilen, nun als eigene Spalten -> eine Zeile pro Klasse
+  pivot_wider(names_from = jahr, values_from = c_total_mineral) |>
+  # Als formatierte Tabelle ausgeben, auf 2 Nachkommastellen gerundet
+  kable(digits = 2,
+        col.names = c("Klasse (Höhenzone Z1)", "1997", "2009", "2018"))
+```
+
