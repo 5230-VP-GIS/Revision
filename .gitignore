@@ -58,6 +58,7 @@ rsconnect/
 
 # Data Directories
 data/rohdaten
+data/processed
 
 # macOS
 .DS_Store
