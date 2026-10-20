@@ -90,4 +90,4 @@ cc_zuordnung |>
   kable(col.names = c("NOLU", "Nutzung", "CC"))
 ```
 
-Dieselbe Bedeckung (Bäume) ergibt je nach Nutzung Siedlung, Grünland oder Wald. Deshalb braucht es Nutzung und Bedeckung zusammen.
+Dieselbe Bedeckung (Bäume) ergibt je nach Nutzung Siedlung (54), Grünland (35) oder Wald (12). Deshalb braucht es Nutzung und Bedeckung zusammen.
