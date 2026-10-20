@@ -1,0 +1,93 @@
+---
+title: "CC-Nachschlagetabelle (NID-Tab. 6-5)"
+format: html
+---
+
+```{r}
+#| warning: false # Ausblenden der Warnmeldungen
+
+library(dplyr)
+library(knitr) 
+library(here)
+
+# CC-Zuordnung einlesen
+cc_zuordnung <- read.csv(file = here("data", "lookup", "nolu_nolc_cc_6-5.csv"),
+                         header = T, sep = ",")
+```
+
+## Quelle
+
+- **Quelle:** BAFU (2026), NID Kap. 6.2.1, Tab. 6-5 (S. 345).
+- **Inhalt:** Jede Kombination aus Nutzung (NOLU04, 46 Kategorien) und Bedeckung (NOLC04, 27 Kategorien) ergibt eine von 17 Kombinationskategorien (CC).
+- **Leere Zellen:** Kombinationen, die im NID nicht vorgesehen sind, fehlen in der Tabelle.
+
+## Überblick über den Datensatz
+
+```{r}
+head(cc_zuordnung) |> kable()
+
+# Anzahl Kombinationen, Nutzungen und Bedeckungen
+kable(data.frame(kombinationen = nrow(cc_zuordnung),
+                 nutzungen     = length(unique(cc_zuordnung$nolu)),
+                 bedeckungen   = length(unique(cc_zuordnung$nolc)),
+                 cc            = length(unique(cc_zuordnung$cc))))
+```
+## Die 17 CC und ihr Nummerierungssystem
+ 
+Die **erste Ziffer** der CC steht für die IPCC-Hauptkategorie, die **zweite Ziffer** für die Unterkategorie.
+ 
+```{r}
+cc_namen <- data.frame(
+  cc = c(12, 13, 21, 31, 32, 33, 34, 35, 36, 37, 41, 42, 51, 52, 53, 54, 61),
+  kategorie = c("Produktiver Wald", "Unproduktiver Wald", "Ackerland",
+                "Dauergrünland", "Gebüsch", "Reben u. ä.", "Feldgehölze",
+                "Obstanlagen", "Steiniges Grünland", "Unproduktives Grünland",
+                "Gewässer", "Unproduktive Feuchtgebiete", "Gebäude, Anlagen",
+                "Krautige Vegetation Siedlung", "Gebüsch Siedlung",
+                "Bäume Siedlung", "Übrige Flächen"))
+ 
+cc_namen |>
+  # Hauptkategorie aus der ersten Ziffer ableiten (%/% = ganzzahlige Division)
+  mutate(hauptkategorie = case_when(cc %/% 10 == 1 ~ "1 Wald",          # ~ = "dann"
+                                    cc %/% 10 == 2 ~ "2 Ackerland",
+                                    cc %/% 10 == 3 ~ "3 Grünland",
+                                    cc %/% 10 == 4 ~ "4 Feuchtgebiete",
+                                    cc %/% 10 == 5 ~ "5 Siedlung",
+                                    cc %/% 10 == 6 ~ "6 Übrige Flächen")) |>
+  select(hauptkategorie, cc, kategorie) |>
+  kable(col.names = c("IPCC-Hauptkategorie", "CC", "Kategorie"))
+```
+ 
+Auch NOLU und NOLC sind so aufgebaut: Die erste Ziffer ist die Hauptgruppe (NOLU: 1 Siedlung, 2 Landwirtschaft, 3 Wald, 4 unproduktiv; NOLC: 1 befestigt, 2 Gras, 3 Gebüsch, 4 Bäume, 5 vegetationslos, 6 Wasser/Feuchtgebiete).
+
+## Kombinationen pro CC
+
+```{r}
+cc_zuordnung |>
+  group_by(cc) |>
+  # n_distinct zählt, wie viele verschiedene Werte vorkommen
+  summarise(kombinationen = n(),
+            nutzungen     = n_distinct(nolu),
+            bedeckungen   = n_distinct(nolc)) |>
+  kable()
+```
+
+## Beispiel
+### Gleiche Bedeckung, verschiedene CC: geschlossener Wald (NOLC 41)
+
+```{r}
+#| tbl-cap: "Bedeckung «geschlossener Wald» je nach Nutzung"
+
+cc_zuordnung |>
+  # Nur Bedeckung 41 und vier typische Nutzungen
+  filter(nolc == 41, nolu %in% c(103, 161, 201, 301)) |>
+  # Lesbaren Namen für jede Nutzung vergeben
+  mutate(nutzung = case_when(nolu == 103 ~ "Wohnareal", # ~ = "dann"
+                             nolu == 161 ~ "Parkanlage",
+                             nolu == 201 ~ "Obstanlage",
+                             nolu == 301 ~ "Wald")) |>
+  select(nolu, nutzung, cc) |>
+  kable(col.names = c("NOLU", "Nutzung", "CC"))
+```
+
+Dieselbe Bedeckung (Bäume) ergibt je nach Nutzung Siedlung, Grünland oder Wald. Deshalb braucht es Nutzung und Bedeckung zusammen.
