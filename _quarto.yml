@@ -1,0 +1,26 @@
+project:
+  type: book
+  output-dir: output/html
+
+book:
+  title: "Auswirkungen der Revision 4 der Arealstatistik"
+  author: ["Manuel Hubler", "Melanie Schiefermüller"]
+  chapters:
+    - index.qmd
+    - analysis/00_datenexploration.qmd
+    - analysis/00b_lookup_cc.qmd
+    - analysis/01a_lage.qmd
+    - analysis/01b_cc.qmd
+    - analysis/02_matrizen.qmd
+    - analysis/03_raum.qmd
+    - analysis/04b_kohlenstoff_lookup.qmd
+    - analysis/04_kohlenstoff.qmd
+    - analysis/05_plausibilisierung.qmd
+
+format:
+  html:
+    toc: false
+    number-sections: false
+
+execute:
+  freeze: auto # nur Kapitel neu rechnen, deren Code sich geändert hat
