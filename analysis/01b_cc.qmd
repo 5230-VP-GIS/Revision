@@ -1,0 +1,141 @@
+---
+title: "01a_aufbereitung: CC und Lage pro Punkt"
+format: html
+---
+
+```{r}
+
+library(sf)
+library(dplyr)
+library(knitr)
+library(here)
+```
+
+## Daten einlesen
+
+```{r}
+# AS vor und nach Revision einlesen
+daten_b4_rev <- st_read(here("data", "rohdaten", "ag-b-00.03-37-area-all-gpkg.gpkg")) |>
+  st_drop_geometry()
+
+daten_af_rev <- st_read(here("data", "rohdaten", "arealstatistik-zeitreihe_2056.gpkg")) |>
+  st_drop_geometry()
+
+# Punkte im Untersuchungsgebiet mit Lage (aus 01a_lage)
+lage <- read.csv(here("data", "processed", "punkte_lage.csv"))
+
+# Zuordnung NOLU x NOLC -> CC (NIR 2026, Tab. 6-5)
+zuordnung <- read.csv(here("data", "lookup", "nolu_nolc_cc_6-5.csv"))
+```
+
+## Auf Untersuchungsgebiet beschränken
+
+```{r}
+# Nur Punkte behalten, die in 01a_lage einem der 6 Kantone zugeordnet wurden
+# und beide Ausgaben gleich sortieren (nach Punkt-ID)
+daten_b4_rev <- daten_b4_rev |> filter(RELI %in% lage$RELI) |> arrange(RELI)
+daten_af_rev <- daten_af_rev |> filter(RELI %in% lage$RELI) |> arrange(RELI)
+
+# Prüfen: gleich viele Punkte und in derselben Reihenfolge
+if (nrow(daten_b4_rev) != nrow(daten_af_rev) ||
+    any(daten_b4_rev$RELI != daten_af_rev$RELI)) {
+  stop("Die beiden Ausgaben haben nicht dieselben Punkte.")
+}
+```
+
+## CC zuordnen
+
+```{r}
+# Grundtabelle aus der neuen Ausgabe
+punkte_cc <- select(daten_af_rev, RELI, REVISION, starts_with("FJ"))
+
+# ---- Vor Revision (_o = original) ----
+
+# 1985: Nutzung und Bedeckung nehmen, in Tab. 6-5 nachschlagen, CC speichern
+kombi <- data.frame(nolu = daten_b4_rev$LU85_46, nolc = daten_b4_rev$LC85_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc85_o <- kombi$cc
+
+# 1997
+kombi <- data.frame(nolu = daten_b4_rev$LU97_46, nolc = daten_b4_rev$LC97_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc97_o <- kombi$cc
+
+# 2009
+kombi <- data.frame(nolu = daten_b4_rev$LU09_46, nolc = daten_b4_rev$LC09_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc09_o <- kombi$cc
+
+# 2018
+kombi <- data.frame(nolu = daten_b4_rev$LU18_46, nolc = daten_b4_rev$LC18_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc18_o <- kombi$cc
+
+# ---- Nach Revision (_r = revidiert) ----
+
+# 1985
+kombi <- data.frame(nolu = daten_af_rev$LU85_46, nolc = daten_af_rev$LC85_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc85_r <- kombi$cc
+
+# 1997
+kombi <- data.frame(nolu = daten_af_rev$LU97_46, nolc = daten_af_rev$LC97_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc97_r <- kombi$cc
+
+# 2009
+kombi <- data.frame(nolu = daten_af_rev$LU09_46, nolc = daten_af_rev$LC09_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc09_r <- kombi$cc
+
+# 2018
+kombi <- data.frame(nolu = daten_af_rev$LU18_46, nolc = daten_af_rev$LC18_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc18_r <- kombi$cc
+
+# 2025 (gibt es nur in der neuen Ausgabe)
+kombi <- data.frame(nolu = daten_af_rev$LU25_46, nolc = daten_af_rev$LC25_27)
+kombi <- left_join(kombi, zuordnung, by = c("nolu", "nolc"))
+punkte_cc$cc25_r <- kombi$cc
+```
+
+## Prüfung
+
+```{r}
+# Prüfen: jeder Punkt hat in jedem Jahr eine CC
+if (any(is.na(select(punkte_cc, starts_with("cc"))))) {
+  stop("Punkte ohne CC")
+}
+```
+
+## Übersicht
+
+```{r}
+#| tbl-cap: "Anzahl Punkte pro CC, 2013/18 vor und nach Revision"
+
+# Wie viele Punkte pro CC, vorher und nachher
+vorher  <- count(punkte_cc, cc = cc18_o, name = "vor_revision")
+nachher <- count(punkte_cc, cc = cc18_r, name = "nach_revision")
+
+# (full_join behält auch CC, die nur vorher oder nur nachher vorkommt)
+full_join(vorher, nachher, by = "cc") |> 
+  mutate(differenz = nach_revision - vor_revision) |>
+  arrange(cc) |>
+  kable()
+```
+
+
+## Speichern
+
+```{r}
+# Punkte_cc.csv
+write.csv(punkte_cc, here("data", "processed", "punkte_cc.csv"), row.names = FALSE)
+
+# Punkte_cc_lage.csv
+# Kanton, NFI-Region, Höhe und Höhenzone aus 01a_lage dazuhängen
+punkte_cc_lage <- left_join(punkte_cc, lage, by = "RELI")
+
+head(punkte_cc_lage) |> kable()
+
+write.csv(punkte_cc_lage, here("data", "processed", "punkte_cc_lage.csv"))
+```
