@@ -67,3 +67,6 @@ data/processed
 /.quarto/
 analysis/*.html
 analysis/*_files/
+output/html/
+_freeze/
+**/*.quarto_ipynb
