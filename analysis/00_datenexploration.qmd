@@ -1,5 +1,5 @@
 ---
-title: "00_grundlagen"
+title: "00_datenexploration"
 format: html
 ---
 # Erkundung
