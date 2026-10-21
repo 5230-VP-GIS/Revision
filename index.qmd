@@ -1,0 +1,27 @@
+# Einleitung {.unnumbered}
+
+Mit Revision 4 der Arealstatistik (AS) wurden die früheren Erhebungen nachträglich korrigiert. Untersucht wird, wie sich diese Revision auf die Kombinationskategorien (CC) und auf die CO₂-Bilanz auswirkt.
+
+## Untersuchungsgebiet
+
+Kantone Solothurn, Luzern, Aargau, Jura, Basel-Landschaft und Basel-Stadt.
+
+## Daten
+
+- Arealstatistik vor und nach Revision 4 (BFS)
+- Kantonsgrenzen swissBOUNDARIES3D und Höhenmodell DHM25 (swisstopo)
+- Produktionsregionen des Landesforstinventars
+- CC-Zuordnung (Tab. 6-5) und Kohlenstoffvorräte (Tab. 6-4) aus dem NID 2026
+
+## Aufbau
+
+| Kapitel | Inhalt |
+|---|---|
+| 00 | Erkundung der Daten und der CC-Tabelle |
+| 01 | Aufbereitung: Lage und CC pro Punkt |
+| 02 | Änderungsmatrizen |
+| 03 | Räumliche Verteilung der Revision |
+| 04 | Kohlenstoff und CO₂ |
+| 05 | Plausibilisierung mit dem NID |
+
+Die Daten sind nicht im Repo, siehe README.

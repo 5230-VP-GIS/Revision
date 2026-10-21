@@ -1,7 +1,9 @@
 ---
-title: "01b_lage: Höhenzone, Kanton und NFI pro Punkt"
+title: "01b_lage"
 format: html
 ---
+
+# Höhenzone, Kanton und NFI pro Punkt
 
 ```{r}
 #| warning: false

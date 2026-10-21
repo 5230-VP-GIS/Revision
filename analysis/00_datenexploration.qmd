@@ -5,6 +5,8 @@ format: html
 # Erkundung
 ## Pakete laden
 ```{r}
+#| warning: false 
+
 #install.packages("patchwork")
 #install.packages("RColorBrewer")
 library(sf)

@@ -1,7 +1,9 @@
 ---
-title: "CC-Nachschlagetabelle (NID-Tab. 6-5)"
+title: "00b_lookup_cc"
 format: html
 ---
+
+# CC-Nachschlagetabelle (Tab. 6-5)
 
 ```{r}
 #| warning: false # Ausblenden der Warnmeldungen

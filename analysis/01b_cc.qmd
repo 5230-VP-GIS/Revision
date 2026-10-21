@@ -1,9 +1,12 @@
 ---
-title: "01a_aufbereitung: CC und Lage pro Punkt"
+title: "01b_cc"
 format: html
 ---
 
+# CC und Lage pro Punkt
+
 ```{r}
+#| warning: false 
 
 library(sf)
 library(dplyr)
