@@ -117,12 +117,20 @@ if (any(is.na(punkte$nfi_region))) {
 ## Speichern
 
 ```{r}
-# Ohne Geometrie als CSV speichern; Verbindung zu anderen Tabellen über RELI
+# Koordinaten (LV95) aus der Geometrie holen
+# st_coordinates gibt eine Matrix mit den Spalten X (= E) und Y (= N)
+koordinaten <- st_coordinates(punkte)
+
+# Geometrie entfernen (CSV kann keine Geometrie speichern)
+# und E und N als normale Zahlenspalten anhängen
 lage <- punkte |>
   st_drop_geometry() |>
-  select(RELI, kanton, nfi_region, hoehe, hoehenzone)
+  mutate(E = koordinaten[, "X"],
+         N = koordinaten[, "Y"]) |>
+  select(RELI, E, N, kanton, nfi_region, hoehe, hoehenzone)
 
-write.csv(lage, here("data", "processed", "punkte_lage.csv"))
+# Als CSV speichern; Verbindung zu anderen Tabellen über RELI
+write.csv(lage, here("data", "processed", "punkte_lage.csv"), row.names = FALSE)
 
 head(lage) |> kable()
 ```
