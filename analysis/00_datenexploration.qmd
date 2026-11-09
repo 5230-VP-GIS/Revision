@@ -29,7 +29,7 @@ daten_af_rev <- st_read("../data/rohdaten/arealstatistik-zeitreihe_2056.gpkg")
 boundaries <- st_read("../data/rohdaten/swissBOUNDARIES3D_1_5_LV95_LN02.gpkg", layer = "tlm_kantonsgebiet")
 ```
 
-## Auf Untersuchungsgebiet zuschneiden
+## Auf Untersuchungsgebiet zuschneiden und speichern
 
 ```{r}
 untersuchungsgebiet <- subset(
@@ -40,6 +40,12 @@ untersuchungsgebiet <- subset(
 
 daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_within())
 daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
+
+# Add first layer
+st_write(daten_b4_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "vor_revision", layer_options = "OVERWRITE=YES")
+
+# Add second layer 
+st_write(daten_af_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "nach_revision", layer_options = "OVERWRITE=YES")
 ```
 ## Massproduce Erkundungsvisualisierungen
 ```{r}
