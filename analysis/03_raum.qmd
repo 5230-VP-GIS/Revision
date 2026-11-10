@@ -3,3 +3,338 @@ title: "03_raum"
 format: html
 ---
 
+# Räumliche Muster der Revision
+
+Wo und wie stark hat die Revision die Übergänge zwischen den CC geändert? Ein Übergang ist die CC eines Punktes am Anfang und am Ende einer Periode. Er gilt als geändert, wenn sich dieses Paar vor und nach der Revision unterscheidet und in mindestens einer Fassung ein Wechsel stattfindet. Ergebnisse sind die Übersicht pro Periode, die Karte pro Periode (@fig-karte) und die Auswertung nach Kanton, Höhenzone und Hauptkategorie (@fig-kanton).
+
+```{r}
+#| warning: false
+#| message: false
+
+library(sf)
+library(terra)       # Raster für die Kerndichteschätzung (vor dplyr laden)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(here)
+library(ggspatial)   # Massstab
+```
+
+## Daten einlesen
+
+```{r}
+# CC vor (_o) und nach (_r) Revision mit Lage (aus 01b_cc)
+punkte_cc_lage <- read.csv(here("data", "processed", "punkte_cc_lage.csv"))
+
+# Kantonsgrenzen
+gebiet <- c("Solothurn", "Luzern", "Aargau", "Jura", "Basel-Landschaft", "Basel-Stadt")
+
+kantone <- st_read(here("data", "rohdaten", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg"),
+                   layer = "tlm_kantonsgebiet", quiet = TRUE) |>
+  st_zm() |>                       # Höhenwerte der Grenzen entfernen
+  select(kanton = name) |>         # nur Spalte name behalten und in kanton umbenennen
+  filter(kanton %in% gebiet)
+
+# Kantonskürzel für Karte und Balken
+kantone <- kantone |>
+  mutate(kuerzel = case_when(
+    kanton == "Aargau"           ~ "AG",
+    kanton == "Basel-Landschaft" ~ "BL",
+    kanton == "Basel-Stadt"      ~ "BS",
+    kanton == "Jura"             ~ "JU",
+    kanton == "Luzern"           ~ "LU",
+    kanton == "Solothurn"        ~ "SO"
+  ))
+
+# Position der Kürzel: ein Punkt pro Kanton, sicher innerhalb der Fläche
+kantone_label <- kantone |>
+  group_by(kuerzel) |>
+  summarise() |>                   # Teilflächen eines Kantons zusammenfassen
+  st_point_on_surface()
+```
+
+## Übergänge bestimmen
+
+```{r}
+# Ein Übergang = CC am Anfang -> CC am Ende einer Periode, pro Punkt
+# _o = vor Revision (original), _r = nach Revision (revidiert)
+# Periodennamen wie in der Kohlenstofftabelle (04b), damit der Join in 04 passt
+
+# select: Spalten auswählen und umbenennen (neuer Name = alter Name)
+# mutate: Spalte mit dem Namen der Periode dazu
+periode_1 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, hoehenzone, nfi_region,
+         von_o = cc85_o, nach_o = cc97_o,
+         von_r = cc85_r, nach_r = cc97_r) |>
+  mutate(periode = "1985-1997")
+
+periode_2 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, hoehenzone, nfi_region,
+         von_o = cc97_o, nach_o = cc09_o,
+         von_r = cc97_r, nach_r = cc09_r) |>
+  mutate(periode = "1997-2009")
+
+periode_3 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, hoehenzone, nfi_region,
+         von_o = cc09_o, nach_o = cc18_o,
+         von_r = cc09_r, nach_r = cc18_r) |>
+  mutate(periode = "2009-2018")
+
+# Die drei Tabellen untereinander hängen (eine Zeile pro Punkt und Periode)
+uebergaenge <- bind_rows(periode_1, periode_2, periode_3)
+
+uebergaenge <- uebergaenge |>
+  mutate(
+    wechsel_o = von_o != nach_o,          # vor Revision ein Wechsel?
+    wechsel_r = von_r != nach_r,          # nach Revision ein Wechsel?
+
+    # Übergang geändert: Paar (von, nach) ist anders
+    # und mindestens in einer Fassung findet ein Wechsel statt
+    geaendert = (von_o != von_r | nach_o != nach_r) & (wechsel_o | wechsel_r),
+
+    # Hauptkategorie nach IPCC = erste Ziffer der CC (Ende der Periode, revidiert)
+    # %/% 10 = ganzzahlig durch 10 teilen, z. B. 31 %/% 10 = 3 (Grünland)
+    hauptkategorie = case_when(
+      nach_r %/% 10 == 1 ~ "Wald",
+      nach_r %/% 10 == 2 ~ "Ackerland",
+      nach_r %/% 10 == 3 ~ "Grünland",
+      nach_r %/% 10 == 4 ~ "Feuchtgebiete",
+      nach_r %/% 10 == 5 ~ "Siedlung",
+      nach_r %/% 10 == 6 ~ "übrige Flächen"
+    )
+  )
+
+# Kantonskürzel von der Tabelle kantone übernehmen (oben schon definiert)
+kuerzel_tabelle <- kantone |>
+  st_drop_geometry() |>          # nur Tabelle, ohne Flächen
+  distinct(kanton, kuerzel)      # eine Zeile pro Kanton
+
+uebergaenge <- uebergaenge |>
+  left_join(kuerzel_tabelle, by = "kanton")
+
+# Prüfen: pro Punkt genau 3 Übergänge, jede CC hat eine Hauptkategorie und einen Kanton
+if (nrow(uebergaenge) != 3 * nrow(punkte_cc_lage)) {
+  stop("Pro Punkt müssen es genau 3 Übergänge sein")
+}
+if (any(is.na(uebergaenge$hauptkategorie)) | any(is.na(uebergaenge$kuerzel))) {
+  stop("Hauptkategorie oder Kanton fehlt")
+}
+```
+
+## Übersicht pro Periode
+
+Die Revision ändert nur bei wenigen Punkten einen Übergang. Die meisten Punkte wechseln aber nie (z. B. Wald bleibt Wald), und bei ihnen kann sich auch kein Übergang ändern. Darum wird der Anteil geänderter Übergänge auf die Punkte mit Wechsel bezogen: Er zeigt, welcher Teil der Übergänge, die ins Inventar einfliessen, durch die Revision anders ist.
+
+```{r}
+#| tbl-cap: "Wirkung der Revision auf Zustände und Übergänge pro Periode. Wechsel: Punkte, deren CC sich vom Anfang zum Ende der Periode ändert. CC geändert: Anteil aller Punkte, deren CC im Anfangs- bzw. Endjahr durch die Revision geändert wurde. Übergang geändert: Anteil der Punkte mit Wechsel (vor oder nach der Revision), deren Übergang durch die Revision anders ist."
+
+uebergaenge |>
+  group_by(periode) |>
+  summarise(
+    # Grundmengen (pro Periode, wegen group_by)
+    punkte             = n(),                          # alle Punkte
+    wechsel_vor        = sum(wechsel_o),               # Punkte mit Wechsel vor Revision
+    wechsel_nach       = sum(wechsel_r),               # Punkte mit Wechsel nach Revision
+    punkte_mit_wechsel = sum(wechsel_o | wechsel_r),   # Wechsel in mind. einer Fassung
+                                                       # -> nur hier kann sich ein Übergang ändern
+
+    # Zustände: Anteil an ALLEN Punkten [%]
+    cc_anfang = 100 * sum(von_o != von_r) / punkte,     # CC im Anfangsjahr geändert
+    cc_ende   = 100 * sum(nach_o != nach_r) / punkte,   # CC im Endjahr geändert
+
+    # Übergänge: Anteil an den Punkten MIT WECHSEL [%]
+    # (an allen Punkten wäre die Zahl klein, weil die meisten Punkte nie wechseln)
+    uebergang = 100 * sum(geaendert) / punkte_mit_wechsel
+  ) |>
+  select(-punkte_mit_wechsel) |>                       # Zwischenschritt nicht anzeigen
+  kable(digits = 1,
+        col.names = c("Periode",
+                      "Punkte",
+                      "Wechsel vorher",
+                      "Wechsel nachher",
+                      "CC Anfangsjahr geändert [% Punkte]",
+                      "CC Endjahr geändert [% Punkte]",
+                      "Übergang geändert [% Wechsel]"))
+```
+
+## Revisionsdichte als Karte (Kerndichteschätzung)
+
+Die Karte wird mit einer Kerndichteschätzung (KDE) geglättet. Für jede Rasterzelle von 200 m wird der Anteil geänderter Übergänge in der Umgebung berechnet, nahe Punkte zählen dabei stärker als entfernte (Gauss-Glocke). Im ganzen Gebiet ist pro Periode bei rund 1 % der Punkte der Übergang durch die Revision geändert. Damit ein dunkler Fleck ein echtes Muster zeigt und nicht ein paar zufällig benachbarte Punkte, wurde die Breite der Glocke so gewählt, dass rund 2500 Punkte einfliessen (σ ≈ 1.4 km). Die Karte zeigt den Anteil an allen Punkten, damit die Gebiete trotz unterschiedlich vieler Wechsel vergleichbar sind.
+
+```{r}
+# ---- 1. Leeres Raster als Vorlage ----
+# Die Kantone ins terra-Format übersetzen (terra versteht sf nicht direkt)
+kantone_v <- vect(kantone)
+
+# Raster mit 200-m-Zellen über das ganze Untersuchungsgebiet legen
+vorlage <- rast(ext(kantone_v), resolution = 200, crs = "EPSG:2056")
+
+
+# ---- 2. Bandbreite bestimmen ----
+# Wir wählen effektiv ca. 2500 Punkte pro Fenster (davon ca. 25 geändert).
+punkte_fenster <- 2500                
+flaeche_punkt  <- 100 * 100           # jeder Punkt steht für 1 ha
+
+# Die Glocke deckt effektiv die Fläche 4 * pi * sigma^2 ab.
+# Fläche / 1 ha = Anzahl Punkte  ->  nach sigma umgestellt:
+sigma <- sqrt(punkte_fenster * flaeche_punkt / (4 * pi))   # ca. 1410 m
+
+# Glocke als Matrix
+gewichte <- focalMat(vorlage, sigma, type = "Gauss")
+
+
+# ---- 3. Funktion: geglätteten Anteil berechnen ----
+# Eigene Funktion, weil wir das Gleiche für jede Periode brauchen.
+# Rein kommt eine Tabelle mit E, N und geaendert (TRUE/FALSE),
+# raus kommt ein Raster mit dem geglätteten Anteil in %.
+glaetten <- function(daten) {
+
+  # a) Tabelle in Punkte (terra-Format) umwandeln
+  daten_v <- daten |>
+    mutate(eins      = 1,                         # jeder Punkt zählt 1 (für "alle")
+           geaendert = as.numeric(geaendert)) |>  # TRUE/FALSE -> 1/0
+    select(E, N, eins, geaendert) |>
+    as.data.frame() |>
+    vect(geom = c("E", "N"), crs = "EPSG:2056")
+
+  # b) Pro Rasterzelle zählen
+  alle      <- rasterize(daten_v, vorlage, field = "eins",      fun = "sum", background = 0)
+  geaendert <- rasterize(daten_v, vorlage, field = "geaendert", fun = "sum", background = 0)
+
+  # c) Glätten: jede Zelle mit ihren Nachbarn zusammenzählen, gewichtet mit der Glocke
+  alle_glatt      <- focal(alle,      w = gewichte, fun = "sum", na.rm = TRUE)
+  geaendert_glatt <- focal(geaendert, w = gewichte, fun = "sum", na.rm = TRUE)
+
+  # d) Anteil in %
+  anteil <- 100 * geaendert_glatt / alle_glatt
+
+  # e) Alles ausserhalb der Kantone wegschneiden
+  anteil <- mask(anteil, kantone_v)
+  names(anteil) <- "anteil"
+  anteil
+}
+```
+
+```{r}
+#| label: fig-karte
+#| fig-cap: "Revisionsdichte pro Periode: geglätteter Anteil aller Punkte, deren Übergang durch die Revision geändert wurde (Kerndichteschätzung, σ ≈ 1.4 km)"
+#| fig-width: 10
+#| fig-height: 4.5
+#| warning: false
+
+# Gleiche Glättung, pro Periode
+anteil_p1 <- glaetten(uebergaenge |> filter(periode == "1985-1997"))
+anteil_p2 <- glaetten(uebergaenge |> filter(periode == "1997-2009"))
+anteil_p3 <- glaetten(uebergaenge |> filter(periode == "2009-2018"))
+
+# Raster als Tabelle für ggplot 
+periode_df <- bind_rows(
+  as.data.frame(anteil_p1, xy = TRUE, na.rm = TRUE) |> mutate(periode = "1985–1997"),
+  as.data.frame(anteil_p2, xy = TRUE, na.rm = TRUE) |> mutate(periode = "1997–2009"),
+  as.data.frame(anteil_p3, xy = TRUE, na.rm = TRUE) |> mutate(periode = "2009–2018")
+)
+
+# Gleiche Farbstufen für alle drei Perioden, damit man sie vergleichen kann
+stufen_p <- c(0.5, 1, 1.5, 2, 3)
+
+ggplot() +
+  geom_raster(data = periode_df, aes(x = x, y = y, fill = anteil)) +
+  geom_sf(data = kantone, fill = NA, color = "grey30", linewidth = 0.25) +
+  geom_sf_text(data = kantone_label, aes(label = kuerzel),
+               size = 2.5, fontface = "bold", color = "grey25") +
+  facet_wrap(~ periode, ncol = 3) +
+  # 3 Karten nebeneinander nach Periode aufgeteilt
+  scale_fill_fermenter(name = "Geänderte Übergänge [% Punkte]", palette = "Blues", direction = 1,
+                       breaks = stufen_p, labels = stufen_p) +
+  guides(fill = guide_coloursteps(title.position = "top", title.hjust = 0.5)) +
+  annotation_scale(location = "bl", width_hint = 0.3, style = "ticks", text_cex = 0.6) +
+  coord_sf(crs = st_crs(2056), datum = NA) +
+  theme_void() +
+  theme(legend.position = "bottom",
+        legend.key.width = unit(1.4, "cm"),
+        legend.key.height = unit(0.3, "cm"),
+        strip.text = element_text(face = "bold")) +
+  labs(caption = "Daten: Arealstatistik vor und nach Revision 4, BFS; swissBOUNDARIES3D, swisstopo")
+```
+
+## Revisionsdichte nach Kanton, Höhenzone und Hauptkategorie
+
+Für den Vergleich der Gruppen werden alle drei Perioden zusammengefasst, die Unterschiede zwischen den Perioden zeigt die Karte. Die gestrichelte Linie ist der Durchschnitt des ganzen Untersuchungsgebiets.
+
+```{r}
+# Eine Zeile pro Übergang und Merkmal (Kanton, Höhenzone, Hauptkategorie)
+gruppen_lang <- uebergaenge |>
+  mutate(hoehenzone = case_when(
+    hoehenzone == "Z1" ~ "Z1 (≤ 600 m)",
+    hoehenzone == "Z2" ~ "Z2 (600–1200 m)",
+    hoehenzone == "Z3" ~ "Z3 (> 1200 m)"
+  )) |>
+  select(geaendert, wechsel_o, wechsel_r, kuerzel, hoehenzone, hauptkategorie) |>
+  pivot_longer(c(kuerzel, hoehenzone, hauptkategorie),
+               names_to = "merkmal", values_to = "gruppe") |>
+  mutate(merkmal = case_when(
+    merkmal == "kuerzel"        ~ "Kanton",
+    merkmal == "hoehenzone"     ~ "Höhenzone",
+    merkmal == "hauptkategorie" ~ "Hauptkategorie (Ende Periode)"
+  ))
+
+# Anteil geänderter Übergänge an den Wechseln, pro Gruppe (alle Perioden zusammen)
+pro_gruppe <- gruppen_lang |>
+  group_by(merkmal, gruppe) |>
+  summarise(wechsel   = sum(wechsel_o | wechsel_r),   # Punkte mit Wechsel (vor oder nach Revision)
+            geaendert = sum(geaendert),               # davon Übergang durch Revision geändert
+            anteil    = geaendert / wechsel,
+            .groups = "drop")
+
+# Durchschnitt im ganzen Gebiet (Vergleichslinie in der Grafik)
+anteil_gebiet <- sum(uebergaenge$geaendert) / sum(uebergaenge$wechsel_o | uebergaenge$wechsel_r)
+
+# Reihenfolge in der Grafik
+reihenfolge <- c("AG", "BL", "BS", "JU", "LU", "SO",
+                 "Z1 (≤ 600 m)", "Z2 (600–1200 m)", "Z3 (> 1200 m)",
+                 "Wald", "Ackerland", "Grünland", "Feuchtgebiete", "Siedlung", "übrige Flächen")
+pro_gruppe <- pro_gruppe |>
+  mutate(gruppe  = factor(gruppe, levels = reihenfolge),
+         merkmal = factor(merkmal, levels = c("Kanton", "Höhenzone", "Hauptkategorie (Ende Periode)")))
+```
+
+```{r}
+#| label: fig-kanton
+#| fig-cap: "Anteil der Wechsel, deren Übergang durch die Revision geändert wurde, nach Kanton, Höhenzone und Hauptkategorie (alle Perioden). Gestrichelt: Durchschnitt des Untersuchungsgebiets."
+#| fig-width: 10
+#| fig-height: 4.5
+
+ggplot(pro_gruppe, aes(x = gruppe, y = 100 * anteil)) +
+  geom_col(fill = "#4292c6", width = 0.7) +
+  geom_hline(yintercept = 100 * anteil_gebiet, linetype = "dashed", color = "grey30") +  # Durchschnitt
+  geom_text(aes(label = round(100 * anteil, 1)), vjust = -0.4, size = 3) +             # Wert über Balken
+  facet_grid(~ merkmal, scales = "free_x", space = "free_x") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +                          # Balken starten bei 0
+  theme_minimal() +
+  theme(panel.grid.major.x = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        strip.text = element_text(face = "bold")) +
+  labs(x = NULL, y = "Übergang geändert [% Wechsel]",
+       caption = "Daten: Arealstatistik vor und nach Revision 4, BFS")
+```
+
+```{r}
+#| tbl-cap: "Anzahl Wechsel pro Gruppe (Gruppen mit wenig Wechseln sind unsicher)"
+
+pro_gruppe |>
+  select(merkmal, gruppe, wechsel) |>
+  arrange(merkmal, gruppe) |>
+  kable(col.names = c("Merkmal", "Gruppe", "Wechsel"))
+```
+
+## Speichern
+
+```{r}
+# Ein Übergang pro Zeile, Grundlage für 04_kohlenstoff
+# (optional: kann auch erst in 04 neu gebaut werden, mit Manu abmachen)
+uebergaenge |>
+  select(RELI, E, N, kanton, hoehenzone, nfi_region, periode,
+         von_o, nach_o, von_r, nach_r, wechsel_o, wechsel_r, geaendert, hauptkategorie) |>
+  write.csv(here("data", "processed", "uebergaenge.csv"), row.names = FALSE)
+```
