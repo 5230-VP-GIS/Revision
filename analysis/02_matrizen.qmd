@@ -6,6 +6,8 @@ format: html
 ```{r}
 library(ggcorrplot)
 library(knitr)
+library(ggplot2)
+library(sf)
 ```
 
 ## Daten einlesen
@@ -157,5 +159,76 @@ for (name in names(matrizen_diff_r4)) {
     )
 
   print(grafik)
+}
+```
+
+```{r}
+library(circlize)
+
+# Übergangsmatrizen vor und nach Revision
+for (name in names(matrizen_vor_r4)) {
+
+  # Spaltennamen aus dem Listennamen holen
+  spalten <- strsplit(name, "-")[[1]]
+
+  # beide Versionen nacheinander zeichnen
+  for (version in c("vor", "nach")) {
+
+    if (version == "vor") {
+      m <- matrizen_vor_r4[[name]]
+    } else {
+      m <- matrizen_nach_r4[[name]]
+    }
+
+    # Diagonale (gleich gebliebene Punkte) ausblenden,
+    # sonst bestehen die Diagramme fast nur aus Selbstverbindungen
+    diag(m) <- 0
+
+    # Wenn es keine Wechsel gibt, nichts zeichnen
+    if (sum(m) == 0) next
+
+    # Feste Farbe pro Klasse, damit vor/nach vergleichbar sind
+    farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
+
+    chordDiagram(
+      m,
+      grid.col = farben,
+      transparency = 0.3,
+      directional = 1,                           # von Zeile nach Spalte
+      direction.type = c("diffHeight", "arrows"),
+      link.arr.type = "big.arrow"
+    )
+    title(paste("Übergänge", spalten[1], "→", spalten[2], version, "Revision"))
+    circos.clear()
+  }
+}
+```
+
+```{r}
+# Differenzmatrizen
+for (name in names(matrizen_diff_r4)) {
+
+  spalten <- strsplit(name, "-")[[1]]
+  m <- matrizen_diff_r4[[name]]
+
+  # Wenn die Revision nichts geändert hat, nichts zeichnen
+  if (all(m == 0)) next
+
+  # Linienfarbe: rot = mehr nach Revision, blau = weniger
+  link_farben <- ifelse(m > 0, "#B2182B", "#2166AC")
+
+  farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
+
+  chordDiagram(
+    abs(m),                                      # Breite = Betrag der Differenz
+    grid.col = farben,
+    col = link_farben,
+    transparency = 0.3,
+    directional = 1,
+    direction.type = c("diffHeight", "arrows"),
+    link.arr.type = "big.arrow"
+  )
+  title(paste("Differenz", spalten[1], "→", spalten[2], "(revidiert − unrevidiert)"))
+  circos.clear()
 }
 ```
