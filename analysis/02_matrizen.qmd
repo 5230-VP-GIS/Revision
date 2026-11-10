@@ -3,3 +3,159 @@ title: "02_matrizen"
 format: html
 ---
 
+```{r}
+library(ggcorrplot)
+library(knitr)
+```
+
+## Daten einlesen
+```{r}
+daten_b4_rev <- st_read("../data/as_zugeschnitten.gpkg", layer = "vor_revision")
+daten_af_rev <- st_read("../data/as_zugeschnitten.gpkg", layer = "nach_revision")
+
+head(daten_af_rev) |> kable()
+
+```
+## Übergangsmatrizen berechnen
+```{r}
+# zu berechnende Übergänge
+uebergaenge <- list(
+  c("AS85_72", "AS97_72"), c("AS97_72", "AS09_72"), c("AS09_72", "AS18_72"), c("AS18_72", "AS25_72"),
+  c("AS85_27", "AS97_27"), c("AS97_27", "AS09_27"), c("AS09_27", "AS18_27"), c("AS18_27", "AS25_27"),
+  c("AS85_17", "AS97_17"), c("AS97_17", "AS09_17"), c("AS09_17", "AS18_17"), c("AS18_17", "AS25_17"),
+  c("AS85_4",  "AS97_4"),  c("AS97_4",  "AS09_4"),  c("AS09_4",  "AS18_4"),  c("AS18_4",  "AS25_4")
+)
+
+# geometrie entfernen
+daten_vor_r4  <- sf::st_drop_geometry(daten_b4_rev)
+daten_nach_r4 <- sf::st_drop_geometry(daten_af_rev)
+
+matrizen_vor_r4  <- list()
+matrizen_nach_r4 <- list()
+
+for (uebergang in uebergaenge) {
+
+  spalte_von  <- uebergang[1]
+  spalte_nach <- uebergang[2]
+
+  # Name für die Liste
+  name <- paste0(spalte_von, "-", spalte_nach)
+
+  # Alle Werte aus beiden Spalten UND beiden Datensätzen
+  alle_werte <- sort(unique(c(daten_vor_r4[[spalte_von]],  daten_vor_r4[[spalte_nach]],
+                              daten_nach_r4[[spalte_von]], daten_nach_r4[[spalte_nach]])))
+
+  # übergangsmat unrevidiert
+  matrizen_vor_r4[[name]] <- unclass(table(
+    factor(daten_vor_r4[[spalte_von]],  levels = alle_werte),
+    factor(daten_vor_r4[[spalte_nach]], levels = alle_werte)
+  ))
+
+  # übergangsmat revidiert
+  matrizen_nach_r4[[name]] <- unclass(table(
+    factor(daten_nach_r4[[spalte_von]],  levels = alle_werte),
+    factor(daten_nach_r4[[spalte_nach]], levels = alle_werte)
+  ))
+}
+
+# Ein Beispiel als Tabelle
+matrizen_vor_r4[["AS85_4-AS97_4"]] |> kable()
+```
+
+## Übergangsmatrizen Plotten
+
+```{r}
+for (name in names(matrizen_vor_r4)) {
+
+  corr <- matrizen_vor_r4[[name]]
+
+  # Spaltennamen aus dem Listennamen holen, z. B. "AS85_4" und "AS97_4"
+  spalten <- strsplit(name, "-")[[1]]
+
+  grafik <- ggcorrplot(
+    corr,
+    method = "square",
+    type = "full",
+    ggtheme = ggplot2::theme_minimal,
+    title = paste("Übergangsmatrix", spalten[1], "→", spalten[2], "vor Revision"),
+    show.legend = TRUE,
+    outline.color = "white",
+    lab = nrow(corr) <= 20,   # Zahlen nur bei kleinen Matrizen anzeigen
+    lab_size = 3,
+    tl.cex = 9
+  ) +
+    # Farbskala für Anzahlen statt für Korrelationen (-1 bis 1)
+    ggplot2::scale_fill_gradient(
+      low = "white", high = "#3182BD",
+      transform = "log1p",    # macht auch kleine Anzahlen neben der Diagonale sichtbar
+      name = "Anzahl Punkte"
+    ) +
+    # Achsentitel (ggcorrplot blendet sie standardmässig aus)
+    ggplot2::labs(x = paste("von:", spalten[1]), y = paste("nach:", spalten[2])) +
+    ggplot2::theme(
+      plot.title   = ggplot2::element_text(face = "bold", size = 13),
+      axis.title.x = ggplot2::element_text(size = 10),
+      axis.title.y = ggplot2::element_text(size = 10)
+    )
+
+  print(grafik)
+}
+```
+## Differenzmatrizen berechnen
+
+```{r}
+# Leere Liste für die Differenzmatrizen
+matrizen_diff_r4 <- list()
+
+for (name in names(matrizen_vor_r4)) {
+
+  # Differenz: revidiert minus unrevidiert
+  matrizen_diff_r4[[name]] <- matrizen_nach_r4[[name]] - matrizen_vor_r4[[name]]
+}
+
+# Ein Beispiel als Tabelle
+matrizen_diff_r4[["AS85_4-AS97_4"]] |> kable()
+```
+## Differenzmatrizen Plotten
+```{r}
+for (name in names(matrizen_diff_r4)) {
+
+  corr <- matrizen_diff_r4[[name]]
+
+  # Spaltennamen aus dem Listennamen holen, z. B. "AS85_4" und "AS97_4"
+  spalten <- strsplit(name, "-")[[1]]
+
+  # Grösster Betrag, damit die Farbskala symmetrisch um 0 ist
+  grenze <- max(1, abs(corr))
+
+  grafik <- ggcorrplot(
+    corr,
+    method = "square",
+    type = "full",
+    ggtheme = ggplot2::theme_minimal,
+    title = paste("Differenzmatrix", spalten[1], "→", spalten[2], "(revidiert − unrevidiert)"),
+    show.legend = TRUE,
+    outline.color = "white",
+    lab = nrow(corr) <= 20,   # Zahlen nur bei kleinen Matrizen anzeigen
+    lab_size = 3,
+    tl.cex = 9
+  ) +
+    # Farbskala: blau = weniger, weiss = gleich, rot = mehr nach Revision
+    ggplot2::scale_fill_gradient2(
+      low = "#2166AC", mid = "white", high = "#B2182B",
+      midpoint = 0,
+      limits = c(-grenze, grenze),
+      transform = "pseudo_log",   # wie log, funktioniert aber auch mit negativen Werten
+      name = "Differenz"
+    ) +
+    # Achsentitel (ggcorrplot blendet sie standardmässig aus)
+    ggplot2::labs(x = paste("von:", spalten[1]), y = paste("nach:", spalten[2])) +
+    ggplot2::theme(
+      plot.title   = ggplot2::element_text(face = "bold", size = 13),
+      axis.title.x = ggplot2::element_text(size = 10),
+      axis.title.y = ggplot2::element_text(size = 10)
+    )
+
+  print(grafik)
+}
+```
