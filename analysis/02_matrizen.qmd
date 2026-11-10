@@ -4,7 +4,7 @@ format: html
 ---
 
 ```{r}
-library(ggcorrplot)
+library(patchwork)
 library(knitr)
 library(ggplot2)
 library(sf)
@@ -64,45 +64,6 @@ for (uebergang in uebergaenge) {
 matrizen_vor_r4[["AS85_4-AS97_4"]] |> kable()
 ```
 
-## Übergangsmatrizen Plotten
-
-```{r}
-for (name in names(matrizen_vor_r4)) {
-
-  corr <- matrizen_vor_r4[[name]]
-
-  # Spaltennamen aus dem Listennamen holen, z. B. "AS85_4" und "AS97_4"
-  spalten <- strsplit(name, "-")[[1]]
-
-  grafik <- ggcorrplot(
-    corr,
-    method = "square",
-    type = "full",
-    ggtheme = ggplot2::theme_minimal,
-    title = paste("Übergangsmatrix", spalten[1], "→", spalten[2], "vor Revision"),
-    show.legend = TRUE,
-    outline.color = "white",
-    lab = nrow(corr) <= 20,   # Zahlen nur bei kleinen Matrizen anzeigen
-    lab_size = 3,
-    tl.cex = 9
-  ) +
-    # Farbskala für Anzahlen statt für Korrelationen (-1 bis 1)
-    ggplot2::scale_fill_gradient(
-      low = "white", high = "#3182BD",
-      transform = "log1p",    # macht auch kleine Anzahlen neben der Diagonale sichtbar
-      name = "Anzahl Punkte"
-    ) +
-    # Achsentitel (ggcorrplot blendet sie standardmässig aus)
-    ggplot2::labs(x = paste("von:", spalten[1]), y = paste("nach:", spalten[2])) +
-    ggplot2::theme(
-      plot.title   = ggplot2::element_text(face = "bold", size = 13),
-      axis.title.x = ggplot2::element_text(size = 10),
-      axis.title.y = ggplot2::element_text(size = 10)
-    )
-
-  print(grafik)
-}
-```
 ## Differenzmatrizen berechnen
 
 ```{r}
@@ -118,117 +79,209 @@ for (name in names(matrizen_vor_r4)) {
 # Ein Beispiel als Tabelle
 matrizen_diff_r4[["AS85_4-AS97_4"]] |> kable()
 ```
-## Differenzmatrizen Plotten
-```{r}
-for (name in names(matrizen_diff_r4)) {
+## Matrizen plotten (eine A4-Seite pro Nomenklatur)
 
-  corr <- matrizen_diff_r4[[name]]
+Pro Nomenklatur eine Seite: In den Spalten stehen vor Revision, nach Revision und die Differenz, in den Zeilen die vier Übergänge.
+
+```{r}
+# Alle Matrizen in eine lange Tabelle umformen (eine Zeile pro Zelle),
+# so kann ggplot sie direkt zeichnen
+matrizen_lang <- data.frame()
+
+for (name in names(matrizen_vor_r4)) {
 
   # Spaltennamen aus dem Listennamen holen, z. B. "AS85_4" und "AS97_4"
   spalten <- strsplit(name, "-")[[1]]
 
-  # Grösster Betrag, damit die Farbskala symmetrisch um 0 ist
-  grenze <- max(1, abs(corr))
+  # "AS85_4" in "AS85" und "4" aufteilen
+  teile_von  <- strsplit(spalten[1], "_")[[1]]
+  teile_nach <- strsplit(spalten[2], "_")[[1]]
 
-  grafik <- ggcorrplot(
-    corr,
-    method = "square",
-    type = "full",
-    ggtheme = ggplot2::theme_minimal,
-    title = paste("Differenzmatrix", spalten[1], "→", spalten[2], "(revidiert − unrevidiert)"),
-    show.legend = TRUE,
-    outline.color = "white",
-    lab = nrow(corr) <= 20,   # Zahlen nur bei kleinen Matrizen anzeigen
-    lab_size = 3,
-    tl.cex = 9
-  ) +
-    # Farbskala: blau = weniger, weiss = gleich, rot = mehr nach Revision
-    ggplot2::scale_fill_gradient2(
-      low = "#2166AC", mid = "white", high = "#B2182B",
+  nomenklatur <- teile_von[2]                                # z. B. "4"
+  uebergang   <- paste(teile_von[1], "→", teile_nach[1])     # z. B. "AS85 → AS97"
+
+  # Die drei Matrizen dieses Übergangs nacheinander anhängen
+  for (version in c("vor Revision", "nach Revision", "Differenz")) {
+
+    if (version == "vor Revision") {
+      m <- matrizen_vor_r4[[name]]
+    } else if (version == "nach Revision") {
+      m <- matrizen_nach_r4[[name]]
+    } else {
+      m <- matrizen_diff_r4[[name]]
+    }
+
+    # Matrix -> Tabelle mit den Spalten von, nach, anzahl
+    tabelle <- as.data.frame(as.table(m))
+    names(tabelle) <- c("von", "nach", "anzahl")
+
+    tabelle$nomenklatur <- nomenklatur
+    tabelle$uebergang   <- uebergang
+    tabelle$version     <- version
+
+    matrizen_lang <- rbind(matrizen_lang, tabelle)
+  }
+}
+
+# Klassencodes als Zahlen, dann beschriftet ggplot die Achsen selber sinnvoll
+matrizen_lang$von  <- as.numeric(as.character(matrizen_lang$von))
+matrizen_lang$nach <- as.numeric(as.character(matrizen_lang$nach))
+
+# Zellen mit 0 weglassen, die bleiben im Plot einfach weiss
+matrizen_lang <- matrizen_lang[matrizen_lang$anzahl != 0, ]
+
+# Reihenfolge der Spalten und Zeilen im Plot festlegen
+matrizen_lang$version   <- factor(matrizen_lang$version,
+                                  levels = c("vor Revision", "nach Revision", "Differenz"))
+matrizen_lang$uebergang <- factor(matrizen_lang$uebergang,
+                                  levels = unique(matrizen_lang$uebergang))
+
+head(matrizen_lang) |> kable()
+```
+
+```{r}
+#| fig-width: 6.9
+#| fig-height: 8.7
+
+# Aussehen, das alle Teilplots gemeinsam haben
+theme_matrix <- theme_minimal(base_size = 9) +
+  theme(
+    panel.grid       = element_blank(),
+    panel.border     = element_rect(colour = "grey80", fill = NA),
+    strip.text       = element_text(face = "bold", size = 9),
+    strip.placement  = "outside",
+    plot.title       = element_text(face = "bold", size = 13),
+    legend.position       = "bottom",
+    legend.title.position = "top",   # Legendentitel über den Farbbalken
+    legend.key.width      = unit(1.2, "cm"),
+    legend.key.height     = unit(0.3, "cm")
+  )
+
+# Schweizer Tausendertrennzeichen in der Legende, z. B. 10'000
+zahlenformat <- scales::label_number(big.mark = "'")
+
+for (nom in c("72", "27", "17", "4")) {
+
+  daten_nom <- matrizen_lang[matrizen_lang$nomenklatur == nom, ]
+
+  # links: vor und nach Revision (gleiche Farbskala, damit vergleichbar)
+  daten_links  <- daten_nom[daten_nom$version != "Differenz", ]
+  # rechts: Differenz (eigene Farbskala um 0)
+  daten_rechts <- daten_nom[daten_nom$version == "Differenz", ]
+
+  # AS18 → AS25 braucht keine Differenz, sie zeigt dasselbe wie "nach Revision"
+  daten_rechts <- daten_rechts[daten_rechts$uebergang != "AS18 → AS25", ]
+
+  # Das Feld bleibt leer stehen,
+  # so bleiben die Zeilen links und rechts auf gleicher Höhe
+  leeres_feld <- data.frame(
+    uebergang = factor("AS18 → AS25", levels = levels(matrizen_lang$uebergang)),
+    version   = factor("Differenz",   levels = levels(matrizen_lang$version)),
+    von       = 1,
+    nach      = 1
+  )
+
+  # Grösster Betrag, damit die Farbskala symmetrisch um 0 ist
+  grenze <- max(1, abs(daten_rechts$anzahl))
+
+  links <- ggplot(daten_links, aes(x = von, y = nach, fill = anzahl)) +
+    geom_tile() +
+    # Zeilen = Übergänge (Beschriftung links), Spalten = vor/nach
+    facet_grid(uebergang ~ version, switch = "y") +
+    # Log-Skala, sonst sieht man neben der Diagonale fast nichts
+    scale_fill_gradient(
+      low = "#C6DBEF", high = "#08306B",
+      transform = "log10",
+      labels = zahlenformat,
+      name = "Anzahl Punkte"
+    ) +
+    coord_equal() +
+    labs(x = "von (Klasse)", y = "nach (Klasse)") +
+    theme_matrix
+
+  rechts <- ggplot(daten_rechts, aes(x = von, y = nach, fill = anzahl)) +
+    geom_tile() +
+    geom_blank(data = leeres_feld, aes(x = von, y = nach), inherit.aes = FALSE) +
+    facet_grid(uebergang ~ version) +
+    # blau = weniger, weiss = gleich, rot = mehr nach Revision
+    scale_fill_gradient2(
+      low = "#2166AC", mid = "#F7F7F7", high = "#B2182B",
       midpoint = 0,
       limits = c(-grenze, grenze),
       transform = "pseudo_log",   # wie log, funktioniert aber auch mit negativen Werten
+      breaks = c(-1000, -100, -10, 0, 10, 100, 1000),
+      labels = zahlenformat,
       name = "Differenz"
     ) +
-    # Achsentitel (ggcorrplot blendet sie standardmässig aus)
-    ggplot2::labs(x = paste("von:", spalten[1]), y = paste("nach:", spalten[2])) +
-    ggplot2::theme(
-      plot.title   = ggplot2::element_text(face = "bold", size = 13),
-      axis.title.x = ggplot2::element_text(size = 10),
-      axis.title.y = ggplot2::element_text(size = 10)
+    coord_equal() +
+    labs(x = "von (Klasse)", y = NULL) +
+    theme_matrix +
+    # Zeilenbeschriftung steht schon links, hier nicht nochmals
+    theme(strip.text.y = element_blank())
+
+  # Bei 4 Klassen haben die Zahlen Platz, also in die Felder schreiben
+  if (nom == "4") {
+
+    # weisse Schrift auf dunklen Feldern, sonst schwarz
+    daten_links$textfarbe  <- ifelse(daten_links$anzahl > max(daten_links$anzahl) / 10, "white", "black")
+    daten_rechts$textfarbe <- ifelse(abs(daten_rechts$anzahl) > grenze / 3, "white", "black")
+
+    links <- links +
+      geom_text(data = daten_links, aes(label = zahlenformat(anzahl), colour = textfarbe), size = 2.6) +
+      scale_colour_identity() +
+      scale_x_continuous(breaks = 1:4) +
+      scale_y_continuous(breaks = 1:4)
+
+    rechts <- rechts +
+      geom_text(data = daten_rechts, aes(label = anzahl, colour = textfarbe), size = 2.6) +
+      scale_colour_identity() +
+      scale_x_continuous(breaks = 1:4) +
+      scale_y_continuous(breaks = 1:4)
+  }
+
+  # Beide Teile nebeneinander zu einer Seite zusammensetzen
+  seite <- links + rechts +
+    plot_layout(widths = c(2, 1)) +
+    plot_annotation(
+      title    = paste("Übergangsmatrizen", nom, "Klassen"),
+      subtitle = "Anzahl Punkte pro Übergang vor und nach Revision 4 sowie Differenz (revidiert − unrevidiert)"
+    ) &
+    theme(
+      plot.title  = element_text(face = "bold", size = 13),
+      plot.margin = margin(5, 12, 5, 5)   # rechts etwas Platz, sonst wird die letzte Legendenzahl abgeschnitten
     )
 
-  print(grafik)
+  print(seite)
+
+  # Als PDF speichern, Grösse passt in den Satzspiegel vom Bericht (A4)
+  # cairo_pdf, weil das normale PDF Zeichen wie → und − nicht darstellt
+  ggsave(paste0("../output/figures/matrizen_", nom, "_klassen.png"),
+         seite, width = 17.5, height = 22, units = "cm", dpi = 300, bg = "white")
 }
 ```
+
+## Chord-Diagramm fürs Titelblatt
 
 ```{r}
 library(circlize)
 
-# Übergangsmatrizen vor und nach Revision
-for (name in names(matrizen_vor_r4)) {
+# Nur ein Diagramm: 17 Klassen, Übergang 2009 → 2018 nach Revision
+m <- matrizen_nach_r4[["AS09_17-AS18_17"]]
 
-  # Spaltennamen aus dem Listennamen holen
-  spalten <- strsplit(name, "-")[[1]]
+# Diagonale (gleich gebliebene Punkte) ausblenden,
+# sonst bestehen die Diagramme fast nur aus Selbstverbindungen
+diag(m) <- 0
 
-  # beide Versionen nacheinander zeichnen
-  for (version in c("vor", "nach")) {
+# eine Farbe pro Klasse
+farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
 
-    if (version == "vor") {
-      m <- matrizen_vor_r4[[name]]
-    } else {
-      m <- matrizen_nach_r4[[name]]
-    }
-
-    # Diagonale (gleich gebliebene Punkte) ausblenden,
-    # sonst bestehen die Diagramme fast nur aus Selbstverbindungen
-    diag(m) <- 0
-
-    # Wenn es keine Wechsel gibt, nichts zeichnen
-    if (sum(m) == 0) next
-
-    # Feste Farbe pro Klasse, damit vor/nach vergleichbar sind
-    farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
-
-    chordDiagram(
-      m,
-      grid.col = farben,
-      transparency = 0.3,
-      directional = 1,                           # von Zeile nach Spalte
-      direction.type = c("diffHeight", "arrows"),
-      link.arr.type = "big.arrow"
-    )
-    title(paste("Übergänge", spalten[1], "→", spalten[2], version, "Revision"))
-    circos.clear()
-  }
-}
-```
-
-```{r}
-# Differenzmatrizen
-for (name in names(matrizen_diff_r4)) {
-
-  spalten <- strsplit(name, "-")[[1]]
-  m <- matrizen_diff_r4[[name]]
-
-  # Wenn die Revision nichts geändert hat, nichts zeichnen
-  if (all(m == 0)) next
-
-  # Linienfarbe: rot = mehr nach Revision, blau = weniger
-  link_farben <- ifelse(m > 0, "#B2182B", "#2166AC")
-
-  farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
-
-  chordDiagram(
-    abs(m),                                      # Breite = Betrag der Differenz
-    grid.col = farben,
-    col = link_farben,
-    transparency = 0.3,
-    directional = 1,
-    direction.type = c("diffHeight", "arrows"),
-    link.arr.type = "big.arrow"
-  )
-  title(paste("Differenz", spalten[1], "→", spalten[2], "(revidiert − unrevidiert)"))
-  circos.clear()
-}
+chordDiagram(
+  m,
+  grid.col = farben,
+  transparency = 0.3,
+  directional = 1,                           # von Zeile nach Spalte
+  direction.type = c("diffHeight", "arrows"),
+  link.arr.type = "big.arrow"
+)
+circos.clear()
 ```
