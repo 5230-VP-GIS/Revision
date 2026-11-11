@@ -42,10 +42,10 @@ daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_wit
 daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
 
 # Add first layer
-st_write(daten_b4_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "vor_revision", layer_options = "OVERWRITE=YES")
+st_write(daten_b4_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "vor_revision", layer_options = "OVERWRITE=YES", append = FALSE)
 
 # Add second layer 
-st_write(daten_af_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "nach_revision", layer_options = "OVERWRITE=YES")
+st_write(daten_af_rev_clipped, dsn = "../data/as_zugeschnitten.gpkg", layer = "nach_revision", layer_options = "OVERWRITE=YES", append = FALSE)
 ```
 ## Massproduce Erkundungsvisualisierungen
 ```{r}
