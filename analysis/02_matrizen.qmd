@@ -260,6 +260,148 @@ for (nom in c("72", "27", "17", "4")) {
 }
 ```
 
+## CC-Matrizen (Zeitreihe, eine A4-Seite)
+
+Gleicher Aufbau wie oben, aber für die 17 Kombinationskategorien (CC) aus dem NIR. Die CC kommen aus `01b_cc`.
+
+```{r}
+# zugeschnittene AS mit CC-Spalten (aus 01b_cc), Geometrie braucht es hier nicht
+cc_vor  <- st_read("../data/as_zugeschnitten_cc.gpkg", layer = "vor_revision")  |> st_drop_geometry()
+cc_nach <- st_read("../data/as_zugeschnitten_cc.gpkg", layer = "nach_revision") |> st_drop_geometry()
+
+# alle 17 CC aus der Zuordnungstabelle, damit alle Matrizen die gleichen Achsen haben
+zuordnung <- read.csv("../data/lookup/nolu_nolc_cc_6-5.csv")
+alle_cc   <- sort(unique(zuordnung$cc))
+
+# Zeitreihe: vier Übergänge
+cc_uebergaenge <- list(
+  c("CC85_17", "CC97_17"), c("CC97_17", "CC09_17"),
+  c("CC09_17", "CC18_17"), c("CC18_17", "CC25_17")
+)
+
+# Matrix -> Tabelle mit den Spalten von, nach, anzahl
+als_tabelle <- function(m, uebergang, version) {
+  tabelle <- as.data.frame(m)
+  names(tabelle) <- c("von", "nach", "anzahl")
+  tabelle$uebergang <- uebergang
+  tabelle$version   <- version
+  tabelle
+}
+
+cc_lang <- data.frame()
+
+for (paar in cc_uebergaenge) {
+
+  spalte_von  <- paar[1]
+  spalte_nach <- paar[2]
+
+  # Beschriftung der Zeile, z. B. "CC85 → CC97"
+  uebergang <- paste(strsplit(spalte_von, "_")[[1]][1], "→", strsplit(spalte_nach, "_")[[1]][1])
+
+  # nach Revision
+  m_nach <- table(factor(cc_nach[[spalte_von]],  levels = alle_cc),
+                  factor(cc_nach[[spalte_nach]], levels = alle_cc))
+  cc_lang <- rbind(cc_lang, als_tabelle(m_nach, uebergang, "nach Revision"))
+
+  # vor Revision und Differenz, CC25 gibt es nur in der revidierten Ausgabe
+  if (spalte_nach %in% names(cc_vor)) {
+    m_vor <- table(factor(cc_vor[[spalte_von]],  levels = alle_cc),
+                   factor(cc_vor[[spalte_nach]], levels = alle_cc))
+    cc_lang <- rbind(cc_lang, als_tabelle(m_vor, uebergang, "vor Revision"))
+    cc_lang <- rbind(cc_lang, als_tabelle(m_nach - m_vor, uebergang, "Differenz"))
+  }
+}
+
+# Zellen mit 0 weglassen, die bleiben im Plot einfach weiss
+cc_lang <- cc_lang[cc_lang$anzahl != 0, ]
+
+# Reihenfolge der Spalten und Zeilen im Plot festlegen
+cc_lang$version   <- factor(cc_lang$version, levels = c("vor Revision", "nach Revision", "Differenz"))
+cc_lang$uebergang <- factor(cc_lang$uebergang, levels = unique(cc_lang$uebergang))
+
+head(cc_lang) |> kable()
+```
+
+```{r}
+#| fig-width: 6.9
+#| fig-height: 8.7
+
+# links: vor und nach Revision, rechts: Differenz (wie bei den AS-Seiten)
+cc_links  <- cc_lang[cc_lang$version != "Differenz", ]
+cc_rechts <- cc_lang[cc_lang$version == "Differenz", ]
+
+# Grösster Betrag, damit die Farbskala symmetrisch um 0 ist
+grenze <- max(1, abs(cc_rechts$anzahl))
+
+# CC18 → CC25 hat keine Differenz, das Feld bleibt leer stehen,
+# so bleiben die Zeilen links und rechts auf gleicher Höhe
+leeres_feld <- data.frame(
+  uebergang = factor("CC18 → CC25", levels = levels(cc_lang$uebergang)),
+  version   = factor("Differenz",   levels = levels(cc_lang$version)),
+  von       = factor(alle_cc[1],    levels = alle_cc),
+  nach      = factor(alle_cc[1],    levels = alle_cc)
+)
+
+# CC sind keine fortlaufenden Nummern (12, 13, 21, ...), darum diskrete Achsen
+# mit allen 17 Codes, senkrecht damit sie Platz haben
+achsen_cc <- list(
+  scale_x_discrete(drop = FALSE),
+  scale_y_discrete(drop = FALSE),
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, size = 6),
+        axis.text.y = element_text(size = 6))
+)
+
+links <- ggplot(cc_links, aes(x = von, y = nach, fill = anzahl)) +
+  geom_tile() +
+  facet_grid(uebergang ~ version, switch = "y") +
+  scale_fill_gradient(
+    low = "#C6DBEF", high = "#08306B",
+    transform = "log10",
+    labels = zahlenformat,
+    name = "Anzahl Punkte"
+  ) +
+  coord_equal() +
+  labs(x = "von (CC)", y = "nach (CC)") +
+  theme_matrix +
+  achsen_cc
+
+rechts <- ggplot(cc_rechts, aes(x = von, y = nach, fill = anzahl)) +
+  geom_tile() +
+  geom_blank(data = leeres_feld, aes(x = von, y = nach), inherit.aes = FALSE) +
+  facet_grid(uebergang ~ version) +
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "#F7F7F7", high = "#B2182B",
+    midpoint = 0,
+    limits = c(-grenze, grenze),
+    transform = "pseudo_log",
+    breaks = c(-1000, -100, -10, 0, 10, 100, 1000),
+    labels = zahlenformat,
+    name = "Differenz"
+  ) +
+  coord_equal() +
+  labs(x = "von (CC)", y = NULL) +
+  theme_matrix +
+  achsen_cc +
+  theme(strip.text.y = element_blank())
+
+seite_cc <- links + rechts +
+  plot_layout(widths = c(2, 1)) +
+  plot_annotation(
+    title    = "Übergangsmatrizen Kombinationskategorien (CC, 17 Klassen)",
+    subtitle = "Anzahl Punkte pro Übergang vor und nach Revision 4 sowie Differenz (revidiert − unrevidiert)"
+  ) &
+  theme(
+    plot.title  = element_text(face = "bold", size = 13),
+    plot.margin = margin(5, 12, 5, 5)
+  )
+
+print(seite_cc)
+
+# als PNG speichern, gleiche Grösse wie die AS-Seiten
+ggsave("../output/figures/matrizen_cc_17_klassen.png",
+       seite_cc, width = 17.5, height = 22, units = "cm", dpi = 300, bg = "white")
+```
+
 ## Chord-Diagramm fürs Titelblatt
 
 ```{r}
