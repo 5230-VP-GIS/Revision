@@ -17,12 +17,14 @@ library(here)
 ## Daten einlesen
 
 ```{r}
-# AS vor und nach Revision einlesen
-daten_b4_rev <- st_read(here("data", "rohdaten", "ag-b-00.03-37-area-all-gpkg.gpkg")) |>
-  st_drop_geometry()
+# AS vor und nach Revision einlesen, schon aufs Untersuchungsgebiet zugeschnitten (aus 00_datenexploration)
+# mit Geometrie, die braucht es am Schluss fürs GeoPackage
+as_vor_sf  <- st_read(here("data", "as_zugeschnitten.gpkg"), layer = "vor_revision")
+as_nach_sf <- st_read(here("data", "as_zugeschnitten.gpkg"), layer = "nach_revision")
 
-daten_af_rev <- st_read(here("data", "rohdaten", "arealstatistik-zeitreihe_2056.gpkg")) |>
-  st_drop_geometry()
+# zum Rechnen ohne Geometrie
+daten_b4_rev <- st_drop_geometry(as_vor_sf)
+daten_af_rev <- st_drop_geometry(as_nach_sf)
 
 # Punkte im Untersuchungsgebiet mit Lage (aus 01a_lage)
 lage <- read.csv(here("data", "processed", "punkte_lage.csv"))
@@ -31,13 +33,13 @@ lage <- read.csv(here("data", "processed", "punkte_lage.csv"))
 zuordnung <- read.csv(here("data", "lookup", "nolu_nolc_cc_6-5.csv"))
 ```
 
-## Auf Untersuchungsgebiet beschränken
+## Sortieren und prüfen
 
 ```{r}
-# Nur Punkte behalten, die in 01a_lage einem der 6 Kantone zugeordnet wurden
-# und beide Ausgaben gleich sortieren (nach Punkt-ID)
-daten_b4_rev <- daten_b4_rev |> filter(RELI %in% lage$RELI) |> arrange(RELI)
-daten_af_rev <- daten_af_rev |> filter(RELI %in% lage$RELI) |> arrange(RELI)
+# Die Daten sind schon zugeschnitten, hier nur noch
+# beide Ausgaben gleich sortieren (nach Punkt-ID)
+daten_b4_rev <- daten_b4_rev |> arrange(RELI)
+daten_af_rev <- daten_af_rev |> arrange(RELI)
 
 # Prüfen: gleich viele Punkte und in derselben Reihenfolge
 if (nrow(daten_b4_rev) != nrow(daten_af_rev) ||
@@ -141,4 +143,34 @@ punkte_cc_lage <- left_join(punkte_cc, lage, by = "RELI")
 head(punkte_cc_lage) |> kable()
 
 write.csv(punkte_cc_lage, here("data", "processed", "punkte_cc_lage.csv"))
+```
+
+## GeoPackage mit CC speichern
+
+```{r}
+# Gleiches GeoPackage wie aus 00_datenexploration (zwei Layer, alle Spalten, Geometrie),
+# nur mit einer CC-Spalte mehr pro Erhebung
+
+# vor Revision: CC aus der originalen Ausgabe
+cc_vor <- select(punkte_cc, RELI,
+                 CC85_17 = cc85_o, CC97_17 = cc97_o, CC09_17 = cc09_o, CC18_17 = cc18_o)
+as_vor_cc <- left_join(as_vor_sf, cc_vor, by = "RELI")
+
+# nach Revision: CC aus der revidierten Ausgabe, hier gibt es auch 2025
+cc_nach <- select(punkte_cc, RELI,
+                  CC85_17 = cc85_r, CC97_17 = cc97_r, CC09_17 = cc09_r, CC18_17 = cc18_r,
+                  CC25_17 = cc25_r)
+as_nach_cc <- left_join(as_nach_sf, cc_nach, by = "RELI")
+
+# Kontrolle: gleich viele Punkte wie im zugeschnittenen GeoPackage
+nrow(as_vor_cc) == nrow(as_vor_sf)
+nrow(as_nach_cc) == nrow(as_nach_sf)
+
+# erster Layer
+st_write(as_vor_cc, dsn = here("data", "as_zugeschnitten_cc.gpkg"),
+         layer = "vor_revision", layer_options = "OVERWRITE=YES")
+
+# zweiter Layer
+st_write(as_nach_cc, dsn = here("data", "as_zugeschnitten_cc.gpkg"),
+         layer = "nach_revision", layer_options = "OVERWRITE=YES")
 ```
