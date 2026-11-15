@@ -3,7 +3,7 @@ title: "01a_lage"
 format: html
 ---
 
-# Höhenzone, Kanton und NFI pro Punkt
+# Höhenzone, Hangneigung, Kanton und NFI pro Punkt
 
 ```{r}
 #| warning: false
@@ -22,11 +22,8 @@ library(here)
 punkte <- st_read(here("data", "as_zugeschnitten.gpkg"), layer = "nach_revision") |>
   select(RELI)
 
-# Kantonsgrenzen (für den Kantonsnamen pro Punkt)
-kantone <- st_read(here("data", "rohdaten", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg"),
-                   layer = "tlm_kantonsgebiet") |>
-  st_zm() |>                  # Höhenwerte der Grenzen entfernen
-  select(kanton = name)       # nur Spalte name behalten, umbenennen zu kanton
+# Kantone des Untersuchungsgebiets mit Name und Kürzel
+kantone <- st_read(here("data", "untersuchungsgebiet.gpkg"), layer = "kantone")
 
 # Höhenmodell DHM25
 dhm <- rast(here("data", "rohdaten", "dhm25_grid_raster.asc"))
@@ -89,6 +86,26 @@ punkte |>
   kable(digits = 0)
 ```
 
+## Hangneigung pro Punkt
+
+```{r}
+# DHM auf Untersuchungsgebiet zuschneiden
+gebiet_lv03 <- project(vect(kantone), "EPSG:21781")
+dhm_gebiet  <- crop(dhm, gebiet_lv03)
+
+# Hangneigung in Grad aus dem Höhenmodell berechnen
+neigung <- terrain(dhm_gebiet, v = "slope", unit = "degrees")
+
+# Neigung unter jedem Punkt ablesen
+werte_neigung <- extract(neigung, punkte_lv03)   # Spalte 2 = Neigung
+punkte$neigung <- werte_neigung[, 2]
+
+punkte |>
+  st_drop_geometry() |>
+  summarise(min = min(neigung), mittel = mean(neigung), max = max(neigung)) |>
+  kable(digits = 1)
+```
+
 ## Speichern
 
 ```{r}
@@ -102,7 +119,7 @@ lage <- punkte |>
   st_drop_geometry() |>
   mutate(E = koordinaten[, "X"],
          N = koordinaten[, "Y"]) |>
-  select(RELI, E, N, kanton, nfi_region, hoehe, hoehenzone)
+  select(RELI, E, N, kanton, kuerzel, nfi_region, hoehe, hoehenzone, neigung)
 
 # Als CSV speichern; Verbindung zu anderen Tabellen über RELI
 write.csv(lage, here("data", "processed", "punkte_lage.csv"), row.names = FALSE)
