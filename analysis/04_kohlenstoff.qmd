@@ -3,3 +3,200 @@ title: "04_kohlenstoff"
 format: html
 ---
 
+# Kohlenstoffbilanz der Übergänge
+
+Wie stark verändert die Revision die Kohlenstoffbilanz der Übergänge (FF-RE-1c)? Für jeden Wechsel wird die Änderung des Kohlenstoffvorrats berechnet (ΔC = Vorrat neue CC − Vorrat alte CC, in t C pro Punkt = pro ha), einmal vor und einmal nach der Revision. Pro Periode gelten die Vorräte des Endjahres (siehe 04b). Ausgewiesen wird die relative Differenz, weil die vereinfachte Methode vom NIR abweicht.
+
+**Wichtigste Ergebnisse**
+
+- **Richtung bleibt gleich:** In allen Perioden verlieren die Übergänge netto Kohlenstoff, vor und nach der Revision.
+- **Bilanz ändert sich wenig:** Die Revision verschiebt die Bilanz um höchstens etwa 2 % des bewegten Kohlenstoffs. In AS85 → AS97 und AS97 → AS09 wird der Verlust etwas kleiner (+1.1 % bzw. +2.3 %), in AS09 → AS18 etwas grösser (−1.7 %).
+- **Mehr bewegter Kohlenstoff:** In AS09 → AS18 wird nach der Revision deutlich mehr Kohlenstoff bewegt (+8.3 %), weil die Revision dort viele zusätzliche Wechsel findet (siehe 03_raum).
+- **Wichtigste Übergangsarten:** Mehr Wald → Grünland vergrössert den Verlust, vor allem in AS09 → AS18. Mehr Ackerland → Grünland und Grünland → Wald verkleinern ihn. Das sind dieselben Klassen, die in 03_raum am häufigsten korrigiert werden.
+
+```{r}
+#| warning: false
+#| message: false
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+library(here)
+```
+
+## Daten einlesen
+
+```{r}
+# Übergänge aus 03_raum (eine Zeile pro Punkt und Periode)
+uebergaenge <- read.csv(here("data", "processed", "uebergaenge.csv"))
+
+# Kohlenstoffvorräte (NIR Tab. 6-4), nur benötigte Spalten
+vorrat <- read.csv(here("data", "lookup", "kohlenstoff_6-4.csv")) |>
+  select(periode, cc, nfi_region, hoehenzone, c = c_total_mineral) |>
+  mutate(periode = case_when(                      
+    periode == "1985-1997" ~ "AS85 → AS97",
+    periode == "1997-2009" ~ "AS97 → AS09",
+    periode == "2009-2018" ~ "AS09 → AS18"
+  ))
+```
+
+## Original und revidiert untereinander
+
+```{r}
+# von/nach = CC am Anfang/Ende der Periode
+fassung_o <- uebergaenge |>
+  select(RELI, kanton, nfi_region, hoehenzone, periode, geaendert,
+         von = von_o, nach = nach_o, wechsel = wechsel_o) |>
+  mutate(fassung = "original")
+
+fassung_r <- uebergaenge |>
+  select(RELI, kanton, nfi_region, hoehenzone, periode, geaendert,
+         von = von_r, nach = nach_r, wechsel = wechsel_r) |>
+  mutate(fassung = "revidiert")
+
+# Nur Wechsel (Spalte aus 03_raum): ohne Wechsel ändert sich der Vorrat nicht (ΔC = 0)
+wechsel <- bind_rows(fassung_o, fassung_r) |>
+  filter(wechsel)
+```
+
+## Kohlenstoffvorrat anhängen
+
+```{r}
+# Die Tabelle 6-4 ist unterschiedlich fein aufgeteilt:
+# - Wald (12, 13): nach LFI-Region und Höhenzone
+# - Ackerland und Grünland (21, 31, 32, 34): nur nach Höhenzone
+# - alle anderen CC: ein Wert für alle
+cc_mit_region <- c(12, 13)
+cc_mit_zone   <- c(12, 13, 21, 31, 32, 34)
+
+# Pro CC die passenden Schlüssel für den Join bestimmen
+wechsel <- wechsel |>
+  mutate(
+    #if_else: Bedingung, wenn ja, wenn nein
+    region_von  = if_else(von  %in% cc_mit_region, nfi_region, "alle"), 
+    zone_von    = if_else(von  %in% cc_mit_zone,   hoehenzone, "alle"),
+    region_nach = if_else(nach %in% cc_mit_region, nfi_region, "alle"),
+    zone_nach   = if_else(nach %in% cc_mit_zone,   hoehenzone, "alle")
+  )
+
+anzahl_vorher <- nrow(wechsel)
+
+# Zweimal joinen: einmal für die alte CC (von), einmal für die neue CC (nach)
+wechsel <- wechsel |>
+  left_join(vorrat, by = c("periode", "von" = "cc",
+                           "region_von" = "nfi_region", "zone_von" = "hoehenzone")) |>
+  rename(c_von = c) |>
+  left_join(vorrat, by = c("periode", "nach" = "cc",
+                           "region_nach" = "nfi_region", "zone_nach" = "hoehenzone")) |>
+  rename(c_nach = c) |>
+  mutate(delta_c = c_nach - c_von)   # positiv = Aufnahme, negativ = Verlust
+
+```
+
+## Übergangsart
+
+```{r}
+# Hauptkategorie aus der ersten Ziffer der CC
+hauptkategorie <- function(cc) {
+  case_when(
+    cc %/% 10 == 1 ~ "Wald",
+    cc %/% 10 == 2 ~ "Ackerland",
+    cc %/% 10 == 3 ~ "Grünland",
+    cc %/% 10 == 4 ~ "Feuchtgebiete",
+    cc %/% 10 == 5 ~ "Siedlung",
+    cc %/% 10 == 6 ~ "übrige Flächen"
+  )
+}
+
+wechsel <- wechsel |>
+  mutate(
+    art = paste(hauptkategorie(von), "→", hauptkategorie(nach)),
+    # Perioden chronologisch sortieren (für Tabellen und Grafik)
+    periode = factor(periode, levels = c("AS85 → AS97", "AS97 → AS09", "AS09 → AS18"))
+  )
+```
+
+## Bilanz pro Periode
+
+Netto ist die Bilanz: Aufnahmen minus Verluste. Brutto ist die Summe aller Änderungen ohne Vorzeichen, also wie viel Kohlenstoff insgesamt bewegt wird. Ein Beispiel: Ein Punkt nimmt 10 t C auf, ein anderer verliert 8 t C. Netto ergibt das +2 t C, brutto werden 18 t C bewegt.
+
+Die Änderung der Bilanz durch die Revision wird in Prozent des bewegten Kohlenstoffs (brutto) angegeben. Bezogen auf die Netto-Bilanz selbst wären die Prozente irreführend gross, weil sie nahe bei 0 liegen kann: Steigt sie von +2 auf +4 t C, wären das +100 %, obwohl nur 2 von 18 bewegten Tonnen (rund 11 %) betroffen sind.
+
+Lesehilfe: Positiv heisst, nach der Revision geht weniger Kohlenstoff verloren (bzw. mehr wird aufgenommen). Negativ heisst, es geht mehr verloren.
+
+```{r}
+#| tbl-cap: "Veränderung durch die Revision pro Periode [%]"
+
+# Summen pro Periode und Fassung
+bilanz <- wechsel |>
+  group_by(periode, fassung) |>
+  summarise(netto  = sum(delta_c),
+            brutto = sum(abs(delta_c)),
+            .groups = "drop")
+
+# Original und revidiert nebeneinander (Spalten netto_original, netto_revidiert, ...)
+bilanz <- bilanz |>
+  pivot_wider(names_from = fassung, values_from = c(netto, brutto))
+
+# Änderung der Bilanz in % des bewegten Kohlenstoffs (brutto, Original)
+# und Änderung des bewegten Kohlenstoffs selbst
+bilanz <- bilanz |>
+  mutate(diff_netto  = 100 * (netto_revidiert  - netto_original)  / brutto_original,
+         diff_brutto = 100 * (brutto_revidiert - brutto_original) / brutto_original)
+
+bilanz |>
+  select(periode, diff_netto, diff_brutto) |>
+  kable(digits = 1,
+        col.names = c("Periode", "Änderung der Bilanz [% des bewegten C]",
+                      "Änderung des bewegten C [%]"))
+```
+
+In allen Perioden verlieren die Übergänge netto Kohlenstoff, vor und nach der Revision. Die Revision ändert also nicht die Richtung der Bilanz, nur die Grösse des Verlusts.
+
+## Bilanz pro Übergangsart
+
+Welche Übergangsarten verschieben die Bilanz? Die Änderung jeder Übergangsart (revidiert − original) wird in Prozent des bewegten Kohlenstoffs (brutto, Original) der Periode angegeben. So haben alle Übergangsarten dieselbe Bezugsgrösse, und kleine Übergangsarten wirken nicht übertrieben gross. Die Balken einer Periode ergeben zusammen (mit den nicht gezeigten Übergangsarten) die Spalte «Änderung der Bilanz» der Tabelle oben.
+
+```{r}
+# Bezugsgrösse: bewegter Kohlenstoff im Original, pro Periode
+brutto_periode <- bilanz |>
+  select(periode, brutto_original)
+
+# Netto pro Periode, Übergangsart und Fassung, dann Differenz in % der Bezugsgrösse
+pro_art <- wechsel |>
+  group_by(periode, art, fassung) |>
+  summarise(netto = sum(delta_c), .groups = "drop") |>
+  pivot_wider(names_from = fassung, values_from = netto, values_fill = 0) |>   # fehlt eine Fassung = 0
+  left_join(brutto_periode, by = "periode") |>
+  mutate(diff = 100 * (revidiert - original) / brutto_original)
+
+# Die 8 Übergangsarten mit der grössten Änderung durch die Revision (alle Perioden zusammen)
+wichtigste <- pro_art |>
+  group_by(art) |>
+  summarise(summe = sum(abs(diff))) |>
+  arrange(desc(summe)) |>
+  head(8) |>
+  pull(art)                       # nur die Namen als Vektor
+
+pro_art_top <- pro_art |>
+  filter(art %in% wichtigste) |>
+  mutate(art = factor(art, levels = rev(wichtigste)))   # grösste Änderung zuoberst
+```
+
+```{r}
+#| label: fig-kohlenstoff
+#| fig-cap: "Veränderung der Netto-Bilanz durch die Revision pro Übergangsart und Periode, in Prozent des bewegten Kohlenstoffs (brutto, Original) der Periode. Positiv = mehr Aufnahme bzw. weniger Verlust nach der Revision. Gezeigt sind die acht Übergangsarten mit der grössten Änderung."
+#| fig-width: 9
+#| fig-height: 5
+
+ggplot(pro_art_top, aes(x = diff, y = art, fill = periode)) +
+  geom_col(position = "dodge", width = 0.7) +
+  geom_vline(xintercept = 0, color = "grey30") +
+  scale_fill_brewer(palette = "Blues", name = "Periode") +
+  theme_minimal() +
+  theme(panel.grid.major.y = element_blank(),
+        legend.position = "bottom") +
+  labs(x = "Änderung der Bilanz [% des bewegten Kohlenstoffs]", y = NULL,
+       caption = "Daten: Arealstatistik vor und nach Revision 4, BFS; Kohlenstoffvorräte NIR 2026, Tab. 6-4")
+```
