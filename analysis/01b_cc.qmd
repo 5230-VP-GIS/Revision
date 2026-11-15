@@ -168,9 +168,9 @@ nrow(as_nach_cc) == nrow(as_nach_sf)
 
 # erster Layer
 st_write(as_vor_cc, dsn = here("data", "as_zugeschnitten_cc.gpkg"),
-         layer = "vor_revision", layer_options = "OVERWRITE=YES")
+         layer = "vor_revision", append = FALSE)   # bestehenden Layer ersetzen
 
 # zweiter Layer
 st_write(as_nach_cc, dsn = here("data", "as_zugeschnitten_cc.gpkg"),
-         layer = "nach_revision", layer_options = "OVERWRITE=YES")
+         layer = "nach_revision", append = FALSE)  # bestehenden Layer ersetzen
 ```
