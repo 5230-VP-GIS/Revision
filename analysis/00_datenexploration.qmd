@@ -38,6 +38,22 @@ untersuchungsgebiet <- subset(
               "Basel-Landschaft", "Basel-Stadt")
 )
 
+# Untersuchungsgebiet speichern (Kantonsname und Kürzel)
+untersuchungsgebiet_speichern <- untersuchungsgebiet |>
+  st_zm() |>                                  # Höhenwerte der Grenzen entfernen
+  select(kanton = name) |>
+  mutate(kuerzel = case_when(
+    kanton == "Aargau"           ~ "AG",
+    kanton == "Basel-Landschaft" ~ "BL",
+    kanton == "Basel-Stadt"      ~ "BS",
+    kanton == "Jura"             ~ "JU",
+    kanton == "Luzern"           ~ "LU",
+    kanton == "Solothurn"        ~ "SO"
+  ))
+
+st_write(untersuchungsgebiet_speichern, dsn = "../data/untersuchungsgebiet.gpkg",
+         layer = "kantone", append = FALSE)
+
 daten_b4_rev_clipped <- st_filter(daten_b4_rev, untersuchungsgebiet, join=st_within())
 daten_af_rev_clipped <- st_filter(daten_af_rev, untersuchungsgebiet, join=st_within())
 
