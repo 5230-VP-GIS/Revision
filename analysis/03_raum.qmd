@@ -271,6 +271,8 @@ ggplot(pro_gruppe, aes(x = gruppe, y = anteil, fill = mass)) +
   scale_fill_manual(values = c("CC korrigiert" = "#08519C", "Übergang geändert" = "#6BAED6")) +
   scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
   theme_minimal() +
+  theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40"),   # Quelle links, klein, grau
+        plot.caption.position = "plot") +
   theme(panel.grid.major.x = element_blank(),
         strip.text = element_text(face = "bold")) +
   labs(x = NULL, y = "Anteil [%]",
@@ -415,7 +417,8 @@ karte_ue <- karte_zeichnen(wechsel_hex, "Übergang AS09 → AS18 geändert",
                            "Übergang geändert [% Wechsel]", spanne = 8)
 
 karte_cc + karte_ue +
-  plot_annotation(caption = "Daten: Arealstatistik vor und nach Revision 4, BFS; swissBOUNDARIES3D, swisstopo")
+  plot_annotation(caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); swissBOUNDARIES3D (swisstopo)",
+                  theme = theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40")))
 ```
 
 Ergebnis:
@@ -431,11 +434,19 @@ Ergebnis:
 
 ## Was wird wo korrigiert?
 
-Welche Korrekturen sind je nach Hangneigung typisch? Für alle Punkte, deren CC 2018 durch die Revision geändert wurde, zeigt die Grafik, von welcher Hauptkategorie zu welcher korrigiert wurde. Gezeigt werden die vier wichtigsten Arten. Acker ↔ Grünland und Wald ↔ Grünland fassen beide Richtungen zusammen, alle anderen sind unter «übrige» zusammengefasst. «Grünland → Grünland» heisst: Die CC wurde innerhalb derselben Hauptkategorie geändert. Als Mosaikplot dargestellt: Die Breite einer Spalte zeigt, wie viele Punkte dort korrigiert wurden, die Höhe eines Felds den Anteil der Korrektur in der Spalte. So sieht man gleichzeitig, dass an steilen Hängen wenig korrigiert wird und welche Korrekturen dort typisch sind.
+Welche Korrekturen sind je nach Hangneigung typisch? Für alle Punkte, deren CC 2018 durch die Revision geändert wurde, zeigt die Grafik, von welcher Hauptkategorie zu welcher korrigiert wurde. Gezeigt werden die vier wichtigsten Arten. Acker ↔ Grünland und Wald ↔ Grünland fassen beide Richtungen zusammen, alle anderen sind unter «übrige» zusammengefasst. «Grünland → Grünland» heisst: Die CC wurde innerhalb derselben Hauptkategorie geändert.
+
+So liest man den Mosaikplot:
+
+- **Höhe eines Felds:** Anteil der Korrekturart an allen Korrekturen dieser Neigungsklasse. Jede Säule ergibt 100 %, so lässt sich die Zusammensetzung zwischen flachem und steilem Gelände direkt vergleichen.
+- **Breite einer Säule:** Anteil der Neigungsklasse an allen Korrekturen. Breit heisst, dort liegen viele Korrekturen.
+- **Prozentzahl unter der Säule:** Anteil der Punkte der Neigungsklasse, die korrigiert wurden. Diese Zahl berücksichtigt, wie gross die Klasse im Gebiet ist, und zeigt, wie häufig dort korrigiert wird.
+
+Eine Variante mit der Fläche der Neigungsklasse als Breite wurde verworfen: Die Säule ab 20° wäre so schmal und niedrig, dass ihre Zusammensetzung kaum lesbar wäre.
 
 ```{r}
 #| label: fig-korrektur-neigung
-#| fig-cap: "Mosaikplot der 2018 durch die Revision korrigierten Punkte nach Hangneigung (ab 20° zusammengefasst) und Art der Korrektur (Hauptkategorie vor → nach Revision). Breite = Anzahl korrigierter Punkte, Höhe = Anteil der Korrektur in der Spalte."
+#| fig-cap: "Mosaikplot der 2018 durch die Revision korrigierten Punkte nach Hangneigung (ab 20° zusammengefasst) und Art der Korrektur (Hauptkategorie vor → nach Revision). Höhe = Anteil an den Korrekturen der Säule, Breite = Anteil an allen Korrekturen, Zahl unter der Säule = Anteil korrigierter Punkte in der Neigungsklasse."
 #| fig-width: 9
 #| fig-height: 5
 
@@ -465,23 +476,33 @@ korrekturen <- uebergaenge |>
          neigung_klasse = if_else(neigung_klasse %in% c("20–30°", "≥ 30°"), "≥ 20°", neigung_klasse),
          neigung_klasse = factor(neigung_klasse, levels = c("0–5°", "5–10°", "10–20°", "≥ 20°")))
 
-# ---- Mosaikplot: Breite = Anzahl korrigierter Punkte, Höhe = Anteil der Korrektur ----
-# Pro Feld (Neigung x Korrektur): Anzahl Punkte
+# ---- Mosaikplot: Breite = Anzahl korrigierter Punkte, Höhe = Anteil der Korrektur in der Säule ----
+
+# Alle Punkte 2018 pro Neigungsklasse (für die Korrekturrate unter der Säule)
+alle_neigung <- uebergaenge |>
+  filter(periode == "AS09 → AS18") |>
+  mutate(neigung_klasse = if_else(neigung_klasse %in% c("20–30°", "≥ 30°"), "≥ 20°", neigung_klasse),
+         neigung_klasse = factor(neigung_klasse, levels = c("0–5°", "5–10°", "10–20°", "≥ 20°"))) |>
+  count(neigung_klasse, name = "punkte_alle")
+
+# Pro Feld (Neigung x Korrektur): Anzahl Punkte und Anteil in der Säule
 felder <- korrekturen |>
   count(neigung_klasse, korrektur, name = "punkte") |>
   group_by(neigung_klasse) |>
-  mutate(anteil = 100 * punkte / sum(punkte)) |>          # Anteil in der Spalte
+  mutate(anteil = 100 * punkte / sum(punkte)) |>
   ungroup()
 
-# Spalten: Breite = Anteil an allen korrigierten Punkten
+# Säulen: Breite = Anteil an allen korrigierten Punkten, Rate = Anteil korrigierter Punkte in der Klasse
 spalten <- felder |>
   group_by(neigung_klasse) |>
-  summarise(punkte_spalte = sum(punkte), .groups = "drop") |>
+  summarise(punkte_korr = sum(punkte), .groups = "drop") |>
+  left_join(alle_neigung, by = "neigung_klasse") |>
   arrange(neigung_klasse) |>
-  mutate(x_max = cumsum(punkte_spalte) / sum(punkte_spalte),   # rechte Kante (0 bis 1)
-         x_min = lag(x_max, default = 0))                      # linke Kante = rechte Kante davor
+  mutate(rate  = 100 * punkte_korr / punkte_alle,
+         x_max = cumsum(punkte_korr) / sum(punkte_korr),   # rechte Kante (0 bis 1)
+         x_min = lag(x_max, default = 0))                  # linke Kante = rechte Kante davor
 
-# Felder: Höhe = Anteil der Korrektur in der Spalte (übereinander stapeln)
+# Felder: Höhe = Anteil der Korrektur in der Säule (übereinander stapeln)
 felder <- felder |>
   left_join(spalten, by = "neigung_klasse") |>
   group_by(neigung_klasse) |>
@@ -490,6 +511,10 @@ felder <- felder |>
          y_min = lag(y_max, default = 0)) |>
   ungroup()
 
+# Beschriftung unter der Säule: Klasse und Korrekturrate
+beschriftung <- paste0(spalten$neigung_klasse, "\n",
+                       format(round(spalten$rate, 2), nsmall = 2), " %\nkorrigiert")
+
 ggplot(felder) +
   geom_rect(aes(xmin = x_min, xmax = x_max, ymin = y_min, ymax = y_max, fill = korrektur),
             color = "white", linewidth = 1) +
@@ -497,22 +522,25 @@ ggplot(felder) +
                 label = if_else(anteil >= 4, paste0(round(anteil), " %"), "")),   # nur Zahl, Namen in Legende
             size = 3.2) +
   scale_x_continuous(breaks = (spalten$x_min + spalten$x_max) / 2,
-                     labels = paste0(spalten$neigung_klasse, "\n", tausender(spalten$punkte_spalte)),
-                     expand = c(0, 0)) +
+                     labels = beschriftung, expand = c(0, 0)) +
   scale_y_continuous(labels = function(w) paste0(100 * w, " %"), expand = c(0, 0)) +
   scale_fill_manual(name = NULL, breaks = arten,
                     values = c("Acker ↔ Grünland" = "#E6AB02", "Siedlung → Siedlung" = "#D6604D",
                                "Grünland → Grünland" = "#A6D96A", "Wald ↔ Grünland" = "#1A9641",
                                "übrige" = "#D9D9D9")) +
   theme_minimal() +
+  theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40"),   # Quelle links, klein, grau
+        plot.caption.position = "plot") +
   theme(panel.grid = element_blank(), legend.position = "right") +
-  labs(x = "Hangneigung (darunter: Anzahl korrigierter Punkte)", y = "Anteil an den korrigierten Punkten",
-       caption = "Daten: Arealstatistik vor und nach Revision 4, BFS; DHM25, swisstopo")
+  labs(x = "Hangneigung (Säulenbreite = Anteil an allen Korrekturen)",
+       y = "Anteil an den Korrekturen der Säule",
+       caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo)")
 ```
 
 Ergebnis:
 
-- **Im Flachland (0–10°)** ist fast die Hälfte der Korrekturen Acker ↔ Grünland (48–49 %), dazu kommt Siedlung → Siedlung (19–26 %). Es geht also vor allem um die Unterscheidung von Acker und Wiese und um Details innerhalb der Siedlung.
+- **Häufigkeit:** Im flachsten Gebiet (0–5°) wurden `r format(round(spalten$rate[1], 2), nsmall = 2)` % der Punkte korrigiert, ab 20° nur `r format(round(spalten$rate[4], 2), nsmall = 2)` %. Weil steiles Gebiet zudem klein ist, gibt es dort insgesamt wenige Korrekturen (schmale Säule).
+- **Im Flachland (0–10°)** ist fast die Hälfte der dortigen Korrekturen Acker ↔ Grünland (48–49 %), dazu kommt Siedlung → Siedlung (19–26 %). Es geht also vor allem um die Unterscheidung von Acker und Wiese und um Details innerhalb der Siedlung.
 - **Mit zunehmender Neigung** nimmt Acker ↔ Grünland ab (10–20°: 29 %), Korrekturen innerhalb des Grünlands (15 %) und am Waldrand (13 %) nehmen zu.
 - **Ab 20°** dominieren Wald ↔ Grünland (30 %) und Grünland → Grünland (27 %). Acker und Siedlung spielen kaum noch eine Rolle. An steilen Hängen wird also vor allem am Waldrand und bei der Art des Grünlands korrigiert.
 - Der Anteil «übrige» steigt mit der Neigung (18 % → 34 %): Steile Hänge haben vielfältigere Korrekturen.
