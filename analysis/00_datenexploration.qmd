@@ -149,9 +149,15 @@ p09 <- plot_fj("FJ09", "AS09")
 p18 <- plot_fj("FJ18", "AS18")
 p25 <- plot_fj("FJ25", "AS25")
 
-(p85 | p97 | p09) / (p18 | p25) +
+abb_flugjahr <- (p85 | p97 | p09) / (p18 | p25) +
   plot_annotation(title = "Flugjahr pro Punkt",
                   caption = "Daten: Arealstatistik nach R4")
+
+print(abb_flugjahr)
+
+# als PNG speichern, Kopie für den Bericht in bilder/Revision
+ggsave("../output/figures/exploration_flugjahre.png",
+       abb_flugjahr, width = 18, height = 14, units = "cm", dpi = 300, bg = "white")
 ```
 
 ## Änderungen pro Arealstatistik
@@ -195,7 +201,7 @@ plotdaten <- unterschiede |>
 
 abstand <- position_dodge(width = 0.75)   # < 1 = Lücke zwischen den Erhebungen
 
-ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
+abb_revidiert <- ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
   geom_col(position = abstand, width = 0.65) +   # < 0.75 = kleine Lücke zwischen den Balken
   geom_text(aes(label = anzahl), position = abstand, vjust = -0.4, size = 3) +
   scale_fill_manual(values = brewer.pal(5, "Blues")[c(5, 4, 3)]) +
@@ -205,6 +211,8 @@ ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) +
   labs(title = "Anzahl revidierter Punkte nach Erhebung und NOAS04-Stufe",
        x = "Erhebung der Arealstatistik", y = "Anzahl revidierter Punkte",
        fill = NULL)
+
+print(abb_revidiert)
 ```
 
 ## Änderungen exklusiv pro Arealstatistik
@@ -232,7 +240,7 @@ plotdaten_erstmals <- erstmals |>
 
 abstand <- position_dodge(width = 0.75)
 
-ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = stufe)) +
+abb_erstmals <- ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = stufe)) +
   geom_col(position = abstand, width = 0.65) +
   geom_text(aes(label = anzahl), position = abstand, vjust = -0.4, size = 3) +
   scale_fill_manual(values = brewer.pal(5, "Blues")[c(5, 4, 3)]) +
@@ -243,6 +251,13 @@ ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = stufe)) +
        subtitle = "Jeder Punkt wird nur in der ersten Erhebung gezählt, in der er abweicht",
        x = "Erhebung der Arealstatistik", y = "Anzahl neu revidierter Punkte",
        fill = NULL)
+
+print(abb_erstmals)
+
+# beide Balkendiagramme untereinander als PNG speichern, Kopie für den Bericht in bilder/Revision
+abb_revidiert_beide <- abb_revidiert / abb_erstmals
+ggsave("../output/figures/exploration_revidierte_punkte.png",
+       abb_revidiert_beide, width = 18, height = 18, units = "cm", dpi = 300, bg = "white")
 ```
 
 ## Anteil neu revidierter Punkte pro Hexagon
@@ -303,7 +318,7 @@ karte_hex <- raster |>
 obergrenze <- quantile(anteile$anteil[anteile$anteil > 0], 0.95)
 
 # 5. Karte
-ggplot(karte_hex) +
+abb_hex <- ggplot(karte_hex) +
   geom_sf(aes(fill = anteil), color = NA) +
   facet_wrap(~ erhebung, ncol = 2) +
   scale_fill_gradient(low = "grey90", high = "#08306b",
@@ -316,4 +331,10 @@ ggplot(karte_hex) +
                          min_punkte, " Punkten; dunkelste Farbe = ",
                          scales::percent(obergrenze, accuracy = 1), " und mehr"),
        caption = "Daten: Arealstatistik nach R4")
+
+print(abb_hex)
+
+# als PNG speichern, Kopie für den Bericht in bilder/Revision
+ggsave("../output/figures/exploration_hex_erstmals.png",
+       abb_hex, width = 18, height = 18, units = "cm", dpi = 300, bg = "white")
 ```

@@ -417,13 +417,24 @@ diag(m) <- 0
 # eine Farbe pro Klasse
 farben <- setNames(hcl.colors(nrow(m), "Dynamic"), rownames(m))
 
-chordDiagram(
-  m,
-  grid.col = farben,
-  transparency = 0.3,
-  directional = 1,                           # von Zeile nach Spalte
-  direction.type = c("diffHeight", "arrows"),
-  link.arr.type = "big.arrow"
-)
-circos.clear()
+# Diagramm als Funktion, damit es angezeigt und gespeichert werden kann
+zeichne_chord <- function() {
+  chordDiagram(
+    m,
+    grid.col = farben,
+    transparency = 0.3,
+    directional = 1,                           # von Zeile nach Spalte
+    direction.type = c("diffHeight", "arrows"),
+    link.arr.type = "big.arrow"
+  )
+  circos.clear()
+}
+
+# anzeigen
+zeichne_chord()
+
+# als PNG fürs Titelblatt speichern
+png("../output/figures/titelbild_chord.png", width = 16, height = 16, units = "cm", res = 300)
+zeichne_chord()
+dev.off()
 ```
