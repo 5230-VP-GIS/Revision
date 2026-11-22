@@ -9,6 +9,7 @@ Die Rohdaten sind nicht im Repo (zu gross). Sie liegen auf dem S-Laufwerk der FH
 | `swissBOUNDARIES3D_1_5_LV95_LN02.gpkg`              | Kantonsgrenzen (Layer `tlm_kantonsgebiet`) | swisstopo        |
 | `dhm25_grid_raster.asc`                             | Höhenmodell DHM25, 25 m, LV03              | swisstopo        |
 | `landesforstinventar-produktionsregionen_2056.gpkg` | LFI-Produktionsregionen (L1–L5)            | WSL / geodienste |
+| `bauzonen.gpkg`                                     | Bauzonen Schweiz (harmonisiert)            | ARE              |
 
 ## Nachschlagetabellen (`data/lookup/`)
 
@@ -28,6 +29,27 @@ Die Rohdaten sind nicht im Repo (zu gross). Sie liegen auf dem S-Laufwerk der FH
 | `04_kohlenstoff`         | ...                                                                    |                            |
 | `04b_kohlenstoff_lookup` | Erkundung Tab. 6-4                                                     | –                          |
 | `05_plausibilisierung`   | ...                                                                    |                            |
+
+## Software und Pakete
+
+| Software / Paket | Version | Wofür |
+| --- | --- | --- |
+| R | 4.5.2 | Analyse |
+| RStudio | 2026.10.0 | Entwicklungsumgebung |
+| Quarto | 1.10.19 | Notebooks und Bericht rendern |
+| sf | 1.1.3 | Vektordaten, räumliche Joins |
+| terra | 1.9.50 | Höhenmodell, Hangneigung |
+| dplyr | 1.2.1 | Datenaufbereitung |
+| tidyr | 1.3.2 | Datenaufbereitung |
+| ggplot2 | 4.0.3 | Grafiken |
+| patchwork | 1.3.2 | Grafiken kombinieren |
+| scales | 1.4.0 | Achsen und Farbskalen |
+| RColorBrewer | 1.1.3 | Farbpaletten |
+| circlize | 0.4.18 | Sehnendiagramm (02_matrizen) |
+| leaflet | 2.2.3 | Interaktive Karte (00_datenexploration) |
+| knitr | 1.52 | Tabellen |
+| here | 1.0.2 | Dateipfade |
+| Zotero | 10.0.8 | Literaturverwaltung (Bericht) |
 
 ## Abkürzungen und Spaltennamen
 
