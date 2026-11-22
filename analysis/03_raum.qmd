@@ -50,47 +50,18 @@ library(here)
 # CC vor (_o) und nach (_r) Revision mit Lage und Flugjahren (aus 01b_cc)
 punkte_cc_lage <- read.csv(here("data", "processed", "punkte_cc_lage.csv"))
 
+# Übergänge pro Punkt und Periode, vor (_o) und nach (_r) Revision (aus 01b_cc)
+uebergaenge <- read.csv(here("data", "processed", "uebergaenge.csv"))
+
 # Kantone des Untersuchungsgebiets mit Name und Kürzel (aus 00_datenexploration)
 kantone <- st_read(here("data", "untersuchungsgebiet.gpkg"), layer = "kantone", quiet = TRUE)
 ```
 
-## Übergänge bestimmen
+## Hauptkategorie
 
 ```{r}
-
-periode_1 <- punkte_cc_lage |>
-  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
-         von_o = cc85_o, nach_o = cc97_o,
-         von_r = cc85_r, nach_r = cc97_r,
-         fj_ende = FJ97) |>
-  mutate(periode = "AS85 → AS97")
-
-periode_2 <- punkte_cc_lage |>
-  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
-         von_o = cc97_o, nach_o = cc09_o,
-         von_r = cc97_r, nach_r = cc09_r,
-         fj_ende = FJ09) |>
-  mutate(periode = "AS97 → AS09")
-
-periode_3 <- punkte_cc_lage |>
-  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
-         von_o = cc09_o, nach_o = cc18_o,
-         von_r = cc09_r, nach_r = cc18_r,
-         fj_ende = FJ18) |>
-  mutate(periode = "AS09 → AS18")
-
-# Die drei Tabellen untereinander hängen (eine Zeile pro Punkt und Periode)
-uebergaenge <- bind_rows(periode_1, periode_2, periode_3)
-
 uebergaenge <- uebergaenge |>
   mutate(
-    wechsel_o = von_o != nach_o,          # vor Revision ein Wechsel?
-    wechsel_r = von_r != nach_r,          # nach Revision ein Wechsel?
-
-    # Übergang geändert: Paar (von, nach) ist anders
-    # und mindestens in einer Fassung findet ein Wechsel statt
-    geaendert = (von_o != von_r | nach_o != nach_r) & (wechsel_o | wechsel_r),
-
     # Hauptkategorie nach IPCC = erste Ziffer der CC (Ende der Periode, revidiert)
     # %/% 10 = ganzzahlig durch 10 teilen, z. B. 31 %/% 10 = 3 (Grünland)
     hauptkategorie = case_when(
@@ -102,7 +73,6 @@ uebergaenge <- uebergaenge |>
       nach_r %/% 10 == 6 ~ "übrige Flächen"
     )
   )
-
 ```
 
 ## Hangneigung in Klassen
@@ -554,13 +524,3 @@ siedlung_bauzone <- korrekturen |>
 ```
 
 In der Bauzone sind `r round(siedlung_bauzone)` % der Korrekturen «Siedlung → Siedlung», bleiben also in derselben Hauptkategorie. Das erklärt, warum in der Bauzone viel korrigiert wird, sich aber wenige Übergänge ändern (@fig-gruppen).
-
-## Speichern
-
-```{r}
-# Ein Übergang pro Zeile, Grundlage für 04_kohlenstoff
-uebergaenge |>
-  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung, periode, fj_ende, bauzone,
-         von_o, nach_o, von_r, nach_r, wechsel_o, wechsel_r, geaendert, hauptkategorie) |>
-  write.csv(here("data", "processed", "uebergaenge.csv"), row.names = FALSE)
-```

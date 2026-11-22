@@ -22,7 +22,7 @@ Die Rohdaten sind nicht im Repo (zu gross). Sie liegen auf dem S-Laufwerk der FH
 | `00_datenexploration`    | Datenerkundung                                                         | Erkundungsvisualisierungen |
 | `00b_lookup_cc`          | Erkundung Tab. 6-5                                                     | –                          |
 | `01a_lage`               | Untersuchungsgebiet (6 Kantone), Höhe, Höhenzone, NFI-Region pro Punkt | `punkte_lage.csv`          |
-| `01b_cc`                 | CC pro Punkt und Jahr, vor und nach Revision, plus Lage                | `punkte_cc_lage.csv`       |
+| `01b_cc`                 | CC pro Punkt und Jahr, vor und nach Revision, plus Lage; Übergänge pro Periode | `punkte_cc_lage.csv`, `uebergaenge.csv` |
 | `02_matrizen`            | ...                                                                    |                            |
 | `03_raum`                | ...                                                                    |                            |
 | `04_kohlenstoff`         | ...                                                                    |                            |

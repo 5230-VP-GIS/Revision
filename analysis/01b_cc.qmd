@@ -145,6 +145,49 @@ head(punkte_cc_lage) |> kable()
 write.csv(punkte_cc_lage, here("data", "processed", "punkte_cc_lage.csv"))
 ```
 
+## Übergänge pro Periode
+
+Ein Übergang beschreibt, wie sich ein Punkt während einer Periode entwickelt (CC am Anfang → CC am Ende), einmal vor und einmal nach der Revision. Die Tabelle ist die gemeinsame Grundlage für 03_raum und 04_kohlenstoff.
+
+```{r}
+periode_1 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
+         von_o = cc85_o, nach_o = cc97_o,
+         von_r = cc85_r, nach_r = cc97_r,
+         fj_ende = FJ97) |>
+  mutate(periode = "AS85 → AS97")
+
+periode_2 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
+         von_o = cc97_o, nach_o = cc09_o,
+         von_r = cc97_r, nach_r = cc09_r,
+         fj_ende = FJ09) |>
+  mutate(periode = "AS97 → AS09")
+
+periode_3 <- punkte_cc_lage |>
+  select(RELI, E, N, kanton, kuerzel, hoehenzone, nfi_region, neigung,
+         von_o = cc09_o, nach_o = cc18_o,
+         von_r = cc09_r, nach_r = cc18_r,
+         fj_ende = FJ18) |>
+  mutate(periode = "AS09 → AS18")
+
+# Die drei Tabellen untereinander hängen (eine Zeile pro Punkt und Periode)
+uebergaenge <- bind_rows(periode_1, periode_2, periode_3)
+
+uebergaenge <- uebergaenge |>
+  mutate(
+    wechsel_o = von_o != nach_o,          # vor Revision ein Wechsel?
+    wechsel_r = von_r != nach_r,          # nach Revision ein Wechsel?
+
+    # Übergang geändert: Paar (von, nach) ist anders
+    # und mindestens in einer Fassung findet ein Wechsel statt
+    geaendert = (von_o != von_r | nach_o != nach_r) & (wechsel_o | wechsel_r)
+  )
+
+# Ein Übergang pro Zeile, Grundlage für 03_raum und 04_kohlenstoff
+write.csv(uebergaenge, here("data", "processed", "uebergaenge.csv"), row.names = FALSE)
+```
+
 ## GeoPackage mit CC speichern
 
 ```{r}

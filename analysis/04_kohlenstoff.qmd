@@ -5,12 +5,12 @@ format: html
 
 # Kohlenstoffbilanz der Übergänge
 
-Wie stark verändert die Revision die Kohlenstoffbilanz der Übergänge (FF-RE-1c)? Für jeden Wechsel wird die Änderung des Kohlenstoffvorrats berechnet (ΔC = Vorrat neue CC − Vorrat alte CC, in t C pro Punkt = pro ha), einmal vor und einmal nach der Revision. Pro Periode gelten die Vorräte des Endjahres (siehe 04b). Ausgewiesen wird die relative Differenz, weil die vereinfachte Methode vom NIR abweicht.
+Wie stark verändert die Revision die Kohlenstoffbilanz der Übergänge (FF-RE-1c)? Für jeden Wechsel wird die Änderung des Kohlenstoffvorrats berechnet (ΔC = Vorrat neue CC − Vorrat alte CC, in t C pro Punkt = pro ha) und in CO₂ umgerechnet (CO₂ = −ΔC × 44/12, + = Emission, − = Senke, wie im NIR), einmal vor und einmal nach der Revision. Pro Periode gelten die Vorräte des Endjahres (siehe 04b). Ausgewiesen wird die relative Differenz, weil die vereinfachte Methode vom NIR abweicht.
 
 **Wichtigste Ergebnisse**
 
-- **Richtung bleibt gleich:** In allen Perioden verlieren die Übergänge netto Kohlenstoff, vor und nach der Revision.
-- **Bilanz ändert sich wenig:** Die Revision verschiebt die Bilanz um höchstens etwa 2 % des bewegten Kohlenstoffs. In AS85 → AS97 und AS97 → AS09 wird der Verlust etwas kleiner (+1.1 % bzw. +2.3 %), in AS09 → AS18 etwas grösser (−1.7 %).
+- **Richtung bleibt gleich:** In allen Perioden verlieren die Übergänge netto Kohlenstoff, sind also eine Emission, vor und nach der Revision.
+- **Bilanz ändert sich wenig:** Die Revision verschiebt die Bilanz um höchstens etwa 2 % des bewegten Kohlenstoffs. In AS85 → AS97 und AS97 → AS09 wird der Verlust etwas kleiner (−1.1 % bzw. −2.3 %), in AS09 → AS18 etwas grösser (+1.7 %).
 - **Mehr bewegter Kohlenstoff:** In AS09 → AS18 wird nach der Revision deutlich mehr Kohlenstoff bewegt (+8.3 %), weil die Revision dort viele zusätzliche Wechsel findet (siehe 03_raum).
 - **Wichtigste Übergangsarten:** Mehr Wald → Grünland vergrössert den Verlust, vor allem in AS09 → AS18. Mehr Ackerland → Grünland und Grünland → Wald verkleinern ihn. Das sind dieselben Klassen, die in 03_raum am häufigsten korrigiert werden.
 
@@ -22,13 +22,14 @@ library(dplyr)
 library(tidyr)
 library(ggplot2)
 library(knitr)
+library(patchwork)
 library(here)
 ```
 
 ## Daten einlesen
 
 ```{r}
-# Übergänge aus 03_raum (eine Zeile pro Punkt und Periode)
+# Übergänge aus 01b_cc (eine Zeile pro Punkt und Periode)
 uebergaenge <- read.csv(here("data", "processed", "uebergaenge.csv"))
 
 # Kohlenstoffvorräte (NIR Tab. 6-4), nur benötigte Spalten
@@ -90,7 +91,8 @@ wechsel <- wechsel |>
   left_join(vorrat, by = c("periode", "nach" = "cc",
                            "region_nach" = "nfi_region", "zone_nach" = "hoehenzone")) |>
   rename(c_nach = c) |>
-  mutate(delta_c = c_nach - c_von)   # positiv = Aufnahme, negativ = Verlust
+  mutate(delta_c = c_nach - c_von,        # Vorrat in t C: positiv = Aufnahme, negativ = Verlust
+         co2     = -delta_c * 44 / 12)   # in t CO2: positiv = Emission, negativ = Senke
 
 ```
 
@@ -119,11 +121,11 @@ wechsel <- wechsel |>
 
 ## Bilanz pro Periode
 
-Netto ist die Bilanz: Aufnahmen minus Verluste. Brutto ist die Summe aller Änderungen ohne Vorzeichen, also wie viel Kohlenstoff insgesamt bewegt wird. Ein Beispiel: Ein Punkt nimmt 10 t C auf, ein anderer verliert 8 t C. Netto ergibt das +2 t C, brutto werden 18 t C bewegt.
+Netto ist die Bilanz: Emissionen minus Senken. Brutto ist die Summe aller Änderungen ohne Vorzeichen, also wie viel Kohlenstoff insgesamt bewegt wird. Ein Beispiel: Ein Punkt bindet 10 t CO₂ (−10), ein anderer emittiert 8 t CO₂ (+8). Netto ergibt das −2 t CO₂, brutto werden 18 t CO₂ bewegt.
 
-Die Änderung der Bilanz durch die Revision wird in Prozent des bewegten Kohlenstoffs (brutto) angegeben. Bezogen auf die Netto-Bilanz selbst wären die Prozente irreführend gross, weil sie nahe bei 0 liegen kann: Steigt sie von +2 auf +4 t C, wären das +100 %, obwohl nur 2 von 18 bewegten Tonnen (rund 11 %) betroffen sind.
+Die Änderung der Bilanz durch die Revision wird in Prozent des bewegten Kohlenstoffs (brutto) angegeben. Bezogen auf die Netto-Bilanz selbst wären die Prozente irreführend gross, weil sie nahe bei 0 liegen kann: Sinkt sie von −2 auf −4 t CO₂, wären das 100 %, obwohl nur 2 von 18 bewegten Tonnen (rund 11 %) betroffen sind.
 
-Lesehilfe: Positiv heisst, nach der Revision geht weniger Kohlenstoff verloren (bzw. mehr wird aufgenommen). Negativ heisst, es geht mehr verloren.
+Lesehilfe: Positiv heisst, nach der Revision gibt es mehr Emission (bzw. weniger Senke). Negativ heisst, es gibt weniger Emission.
 
 ```{r}
 #| tbl-cap: "Veränderung durch die Revision pro Periode [%]"
@@ -131,8 +133,8 @@ Lesehilfe: Positiv heisst, nach der Revision geht weniger Kohlenstoff verloren (
 # Summen pro Periode und Fassung
 bilanz <- wechsel |>
   group_by(periode, fassung) |>
-  summarise(netto  = sum(delta_c),
-            brutto = sum(abs(delta_c)),
+  summarise(netto  = sum(co2),
+            brutto = sum(abs(co2)),
             .groups = "drop")
 
 # Original und revidiert nebeneinander (Spalten netto_original, netto_revidiert, ...)
@@ -166,7 +168,7 @@ brutto_periode <- bilanz |>
 # Netto pro Periode, Übergangsart und Fassung, dann Differenz in % der Bezugsgrösse
 pro_art <- wechsel |>
   group_by(periode, art, fassung) |>
-  summarise(netto = sum(delta_c), .groups = "drop") |>
+  summarise(netto = sum(co2), .groups = "drop") |>
   pivot_wider(names_from = fassung, values_from = netto, values_fill = 0) |>   # fehlt eine Fassung = 0
   left_join(brutto_periode, by = "periode") |>
   mutate(diff = 100 * (revidiert - original) / brutto_original)
@@ -186,7 +188,7 @@ pro_art_top <- pro_art |>
 
 ```{r}
 #| label: fig-kohlenstoff
-#| fig-cap: "Veränderung der Netto-Bilanz durch die Revision pro Übergangsart und Periode, in Prozent des bewegten Kohlenstoffs (brutto, Original) der Periode. Positiv = mehr Aufnahme bzw. weniger Verlust nach der Revision. Gezeigt sind die acht Übergangsarten mit der grössten Änderung."
+#| fig-cap: "Veränderung der Netto-Bilanz durch die Revision pro Übergangsart und Periode, in Prozent des bewegten Kohlenstoffs (brutto, Original) der Periode. Positiv = mehr Emission bzw. weniger Senke nach der Revision. Gezeigt sind die acht Übergangsarten mit der grössten Änderung."
 #| fig-width: 9
 #| fig-height: 5
 
@@ -199,4 +201,131 @@ ggplot(pro_art_top, aes(x = diff, y = art, fill = periode)) +
         legend.position = "bottom") +
   labs(x = "Änderung der Bilanz [% des bewegten Kohlenstoffs]", y = NULL,
        caption = "Daten: Arealstatistik vor und nach Revision 4, BFS; Kohlenstoffvorräte NIR 2026, Tab. 6-4")
+```
+
+## CO₂-Wirkung pro Übergang (Matrizen)
+
+Welche einzelnen CC-Übergänge wirken wie stark, und was gleicht sich durch die Revision aus? Dafür wird das CO₂ von oben pro Übergang (Zelle der Matrix) zusammengezählt, Vorzeichen wie oben (+ = Emission, − = Senke). 1 Punkt = 1 ha.
+
+```{r}
+# CO2 (t pro Punkt) pro Zelle zusammenzählen, in kt
+co2_zellen <- wechsel |>
+  group_by(periode, fassung, von, nach) |>
+  summarise(co2_kt = sum(co2) / 1000, .groups = "drop")
+
+# Differenz revidiert − original, Übergänge die es nur in einer Fassung gibt bekommen 0
+co2_differenz <- co2_zellen |>
+  pivot_wider(names_from = fassung, values_from = co2_kt, values_fill = 0) |>
+  mutate(co2_kt  = revidiert - original,
+         fassung = "Differenz") |>
+  select(periode, fassung, von, nach, co2_kt)
+
+# Übergänge mit dem grössten Revisionseffekt
+co2_differenz |>
+  arrange(desc(abs(co2_kt))) |>
+  head(10) |>
+  select(periode, von, nach, co2_kt) |>
+  kable(digits = 1, col.names = c("Periode", "von", "nach", "Differenz (kt CO₂)"))
+```
+
+«Mehr Emission» ist die Summe aller Zellen, in denen die Revision die Emission erhöht, «mehr Senke» die Summe aller Zellen, in denen sie die Senke erhöht. Das Netto ist der Teil, der sich nicht wegkompensiert.
+
+```{r}
+#| tbl-cap: "Was die Revision zwischen den Übergängen verschiebt, in kt CO₂ (+ = Emission)"
+
+co2_differenz |>
+  group_by(periode) |>
+  summarise(plus  = sum(co2_kt[co2_kt > 0]),
+            minus = sum(co2_kt[co2_kt < 0]),
+            netto = sum(co2_kt)) |>
+  kable(digits = 0, col.names = c("Periode", "mehr Emission", "mehr Senke", "Netto"))
+```
+
+```{r}
+#| fig-width: 6.9
+#| fig-height: 8.7
+
+# alles in eine Tabelle, Reihenfolge der Spalten und Zeilen festlegen
+alle_cc <- sort(unique(vorrat$cc))   # alle 17 CC, damit alle Matrizen die gleichen Achsen haben
+
+matrizen <- bind_rows(co2_zellen, co2_differenz) |>
+  filter(co2_kt != 0) |>             # Zellen mit 0 bleiben weiss
+  mutate(von     = factor(von,  levels = alle_cc),
+         nach    = factor(nach, levels = alle_cc),
+         fassung = factor(fassung, levels = c("original", "revidiert", "Differenz"),
+                          labels = c("vor Revision", "nach Revision", "Differenz")))
+
+# Aussehen wie bei den Matrizen in 02_matrizen
+theme_matrix <- theme_minimal(base_size = 9) +
+  theme(
+    panel.grid       = element_blank(),
+    panel.border     = element_rect(colour = "grey80", fill = NA),
+    strip.text       = element_text(face = "bold", size = 9),
+    strip.placement  = "outside",
+    legend.position       = "bottom",
+    legend.title.position = "top",
+    legend.key.width      = unit(1.2, "cm"),
+    legend.key.height     = unit(0.3, "cm")
+  )
+
+# CC sind keine fortlaufenden Nummern, darum diskrete Achsen mit allen 17 Codes
+achsen_cc <- list(
+  scale_x_discrete(drop = FALSE),
+  scale_y_discrete(drop = FALSE),
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, size = 6),
+        axis.text.y = element_text(size = 6))
+)
+
+# rot = Emission, blau = Senke; pseudo_log, damit auch kleine Zellen Farbe haben
+farben_co2 <- function(grenze, breaks, titel) {
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "#F7F7F7", high = "#B2182B",
+    midpoint = 0,
+    limits = c(-grenze, grenze),
+    transform = "pseudo_log",
+    breaks = breaks,
+    name = titel
+  )
+}
+
+links_daten  <- filter(matrizen, fassung != "Differenz")
+rechts_daten <- filter(matrizen, fassung == "Differenz")
+
+links <- ggplot(links_daten, aes(x = von, y = nach, fill = co2_kt)) +
+  geom_tile() +
+  facet_grid(periode ~ fassung, switch = "y") +
+  farben_co2(max(abs(links_daten$co2_kt)), c(-500, -50, -5, 0, 5, 50, 500),
+             "kt CO₂ (+ = Emission)") +
+  coord_equal() +
+  labs(x = "von (CC)", y = "nach (CC)") +
+  theme_matrix +
+  achsen_cc
+
+rechts <- ggplot(rechts_daten, aes(x = von, y = nach, fill = co2_kt)) +
+  geom_tile() +
+  facet_grid(periode ~ fassung) +
+  farben_co2(max(abs(rechts_daten$co2_kt)), c(-50, -5, 0, 5, 50),
+             "Differenz (kt CO₂)") +
+  coord_equal() +
+  labs(x = "von (CC)", y = NULL) +
+  theme_matrix +
+  achsen_cc +
+  theme(strip.text.y = element_blank())
+
+seite_co2 <- links + rechts +
+  plot_layout(widths = c(2, 1)) +
+  plot_annotation(
+    title    = "CO₂-Wirkung der Übergänge (CC, 17 Klassen)",
+    subtitle = "Vorratsänderung nach NIR Tab. 6-4, pro Punkt nach NFI-Region und Höhenzone\n1 Punkt = 1 ha, rot = Emission, blau = Senke"
+  ) &
+  theme(
+    plot.title  = element_text(face = "bold", size = 13),
+    plot.margin = margin(5, 12, 5, 5)
+  )
+
+print(seite_co2)
+
+# als PNG speichern, gleiche Grösse wie die Seiten in 02_matrizen
+ggsave(here("output", "figures", "co2_uebergaenge_cc_17_klassen.png"),
+       seite_co2, width = 17.5, height = 22, units = "cm", dpi = 300, bg = "white")
 ```
