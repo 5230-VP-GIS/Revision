@@ -1,5 +1,150 @@
 ---
 title: "05_plausibilisierung"
 format: html
+lang: de
 ---
 
+# Plausibilisierung
+
+Stimmen unsere Zahlen mit den Angaben des BFS und des NIR überein? Es werden zwei Vergleiche gemacht:
+
+1. **Revisionsanteile:** Anteil Punkte, deren Klasse (72 Grundkategorien) sich durch die Revision ändert, pro Erhebung. Vergleich mit BFS 2026, Tab. 1.
+2. **CC-Flächen:** Anteil jeder CC an der Fläche, pro Jahr. Vergleich mit NIR 2026, Tab. 6-7.
+
+Unser Gebiet umfasst nur sechs Kantone. Die Werte müssen darum nicht genau gleich sein wie für die ganze Schweiz, sollten aber in derselben Grössenordnung liegen und dieselbe Richtung zeigen.
+
+```{r}
+#| warning: false
+#| message: false
+
+library(sf)
+library(dplyr)
+library(tidyr)
+library(knitr)
+library(here)
+```
+
+## Daten einlesen
+
+```{r}
+# AS vor und nach Revision, schon aufs Gebiet zugeschnitten (aus 00_datenexploration)
+vor  <- st_read(here("data", "as_zugeschnitten.gpkg"), layer = "vor_revision",  quiet = TRUE) |> st_drop_geometry()
+nach <- st_read(here("data", "as_zugeschnitten.gpkg"), layer = "nach_revision", quiet = TRUE) |> st_drop_geometry()
+
+# CC pro Punkt (aus 01b_cc)
+punkte_cc <- read.csv(here("data", "processed", "punkte_cc_lage.csv"))
+```
+
+## 1 Revisionsanteile im Vergleich mit dem BFS
+
+```{r}
+# Spalten der 72 Grundkategorien pro Erhebung
+spalten <- c("AS85_72", "AS97_72", "AS09_72", "AS18_72")
+
+# beide Fassungen über die Punkt-ID verbinden
+vergleich <- inner_join(vor  |> select(RELI, all_of(spalten)),
+                        nach |> select(RELI, all_of(spalten)),
+                        by = "RELI", suffix = c("_o", "_r"))
+
+# Anteil Punkte mit anderer Klasse pro Erhebung
+# gleiche Regel wie in 00_datenexploration: anders oder nur in einer Fassung leer
+anteil_revidiert <- function(spalte) {
+  o <- vergleich[[paste0(spalte, "_o")]]
+  r <- vergleich[[paste0(spalte, "_r")]]
+  100 * mean(coalesce(o != r, FALSE) | xor(is.na(o), is.na(r)))
+}
+
+anteile_gebiet <- data.frame(spalte = spalten,
+                             anteil = sapply(spalten, anteil_revidiert)) |>
+  mutate(erhebung = case_when(
+    spalte == "AS85_72" ~ "1979/85",
+    spalte == "AS97_72" ~ "1992/97",
+    spalte == "AS09_72" ~ "2004/09",
+    spalte == "AS18_72" ~ "2013/18"
+  ))
+
+# Werte BFS 2026, Tab. 1 (ganze revidierte Fläche, 72 Kategorien)
+bfs <- data.frame(
+  erhebung   = c("1979/85", "1992/97", "2004/09", "2013/18"),
+  anteil_bfs = c(1.3, 1.6, 2.5, 3.2)
+)
+
+anteile_gebiet |>
+  left_join(bfs, by = "erhebung") |>
+  mutate(differenz = anteil - anteil_bfs) |>
+  select(erhebung, anteil, anteil_bfs, differenz) |>
+  kable(digits = 1,
+        col.names = c("Erhebung", "Gebiet [%]", "BFS [%]", "Differenz [%-Punkte]"))
+```
+
+Ergebnis:
+
+- **Gleicher Verlauf:** Wie beim BFS steigt der Anteil revidierter Punkte von der ältesten zur jüngsten Erhebung (1.6 % → 4.4 %, BFS 1.3 % → 3.2 %).
+- **Etwas höher:** Im Gebiet liegen die Anteile in allen Erhebungen über den BFS-Werten, am stärksten 2013/18 (+1.2 %-Punkte). Eine mögliche Erklärung: Das Gebiet liegt im Mittelland und Jura, wo laut 03_raum häufiger korrigiert wird (flach, Acker/Grünland, Siedlung).
+- **Fazit:** Die Grössenordnung und die Richtung stimmen, die Zahlen sind plausibel.
+
+## 2 CC-Anteile im Vergleich mit dem NIR
+
+```{r}
+# Anteil jeder CC an allen Punkten pro Jahr (revidierte Fassung, 1 Punkt = 1 ha)
+cc_anteile <- punkte_cc |>
+  select(RELI, cc85_r, cc97_r, cc09_r, cc18_r) |>
+  pivot_longer(-RELI, names_to = "jahr", values_to = "cc") |>
+  mutate(jahr = case_when(
+    jahr == "cc85_r" ~ 1985,
+    jahr == "cc97_r" ~ 1997,
+    jahr == "cc09_r" ~ 2009,
+    jahr == "cc18_r" ~ 2018
+  )) |>
+  count(jahr, cc, name = "punkte") |>
+  group_by(jahr) |>
+  mutate(anteil = 100 * punkte / sum(punkte)) |>
+  ungroup()
+
+# Werte NIR 2026, Tab. 6-7: Fläche pro CC in kha, ganze Schweiz (4129.1 kha)
+# Die Tabelle beginnt erst 1990, darum 1990 statt 1985
+nir <- data.frame(
+  cc       = c(12, 13, 21, 31, 32, 33, 34, 35, 36, 37, 41, 42, 51, 52, 53, 54, 61),
+  kha_1990 = c(1111.9, 61.4, 429.6, 940.2, 155.6, 26.4, 131.0, 1.6, 151.7, 66.4,
+               161.6, 25.2, 173.7, 68.7, 3.9, 25.1, 595.2),
+  kha_2018 = c(1159.3, 63.8, 379.8, 924.2, 152.8, 25.1, 112.5, 1.5, 155.9, 60.3,
+               162.7, 25.5, 217.5, 81.3, 3.5, 30.0, 573.4)
+) |>
+  mutate(anteil_nir        = 100 * kha_2018 / 4129.1,
+         veraenderung_nir  = 100 * (kha_2018 - kha_1990) / kha_1990)   # relative Veränderung in %
+
+# Gebiet: Anteil 2018 und relative Veränderung 1985 -> 2018
+gebiet <- cc_anteile |>
+  filter(jahr %in% c(1985, 2018)) |>
+  select(jahr, cc, punkte) |>
+  pivot_wider(names_from = jahr, values_from = punkte, names_prefix = "punkte_", values_fill = 0) |>
+  mutate(anteil_gebiet       = 100 * punkte_2018 / sum(punkte_2018),
+         veraenderung_gebiet = 100 * (punkte_2018 - punkte_1985) / punkte_1985)
+
+gebiet |>
+  left_join(nir, by = "cc") |>
+  select(cc, anteil_gebiet, anteil_nir, veraenderung_gebiet, veraenderung_nir) |>
+  kable(digits = 1,
+        col.names = c("CC", "Anteil 2018 Gebiet [%]", "Anteil 2018 NIR [%]",
+                      "Veränderung Gebiet 1985–2018 [%]", "Veränderung NIR 1990–2018 [%]"))
+```
+
+
+Ergebnis:
+
+- **Anteile passen zum Gebiet:** Im Gebiet gibt es mehr Ackerland (CC 21: 19 % gegenüber 9 %), Siedlung (CC 51: 9 % gegenüber 5 %) und Wald (CC 12: 35 % gegenüber 28 %), aber kaum übrige Flächen (CC 61: 0.3 % gegenüber 14 %), weil Alpen und Gletscher fehlen.
+- **Gleiche Richtung bei den grossen CC:** Ackerland (CC 21) nimmt ab (−10.5 % gegenüber −11.6 % im NIR), Siedlung nimmt zu (CC 51: +34 % gegenüber +25 %, CC 52 und 54 ebenfalls). Gehölze (CC 34) nehmen in beiden ab.
+- **Unterschiede:** Der Wald (CC 12) bleibt im Gebiet gleich (0 %), im NIR wächst er (+4 %), vermutlich vor allem im Alpenraum. Grünland (CC 31) nimmt im Gebiet leicht zu (+3 %), im NIR leicht ab (−2 %).
+- **Kleine CC** (z.B. 13, 35, 36, 37) haben im Gebiet sehr wenige Punkte, ihre Veränderung in % ist darum nicht aussagekräftig.
+- **Fazit:** Die Unterschiede lassen sich mit der Lage des Gebiets erklären, die Zahlen sind plausibel.
+
+## Sonderfall Aargau
+
+Der Aargau hat in 03_raum deutlich weniger geänderte Übergänge als die anderen Kantone. Eine mögliche Erklärung liefert das BFS [BFS 2026, S. 4]:
+
+1. Das BFS findet bei der Revision Veränderungen, die früher übersehen wurden (Nachvollzug).
+2. In den meisten Kantonen wird die Veränderung im richtigen Zeitraum eingetragen.
+3. Im Aargau (sowie in GE, VD, NE und FR) wurde nicht erfasst, wann die Veränderung passiert ist. Darum wird sie dort pauschal schon ab 2004/09 eingetragen.
+4. Dadurch fehlen im Aargau in der letzten Periode (AS09 → AS18) viele Veränderungen. Sie sind in eine frühere Periode gerutscht.
+
+Beispiel: Ein Acker wurde um 2012 überbaut, das wurde in AS18 übersehen. In einem normalen Kanton wird nur AS18 auf Siedlung korrigiert, der Wechsel liegt in AS09 → AS18. Im Aargau werden AS09 und AS18 korrigiert, der Wechsel rutscht nach AS97 → AS09.
