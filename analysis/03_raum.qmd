@@ -197,6 +197,120 @@ tabelle_gebiet |>
 
 Luzern (29 %) und Aargau (28 %) stellen zusammen mehr als die Hälfte der Punkte, Basel-Stadt nur 0.7 %. Gut 60 % der Punkte liegen in Z1 und gut ein Drittel in flachem Gelände (0–5°). Höhenzone Z3 (3.5 %) und Basel-Stadt sind klein, ihre Werte sind deshalb unsicherer.
 
+Die Karte zeigt, wo die sechs Kantone in der Schweiz liegen (@fig-gebiet).
+
+```{r}
+#| label: fig-gebiet
+#| fig-cap: "Lage des Untersuchungsgebiets in der Schweiz"
+#| fig-width: 3.9
+#| fig-height: 3.5
+
+# ---- Einstellungen für alle Berichtsgrafiken (gelten auch für die folgenden Grafiken) ----
+# Farben aus dem Bericht (_quarto.yml)
+akzent   <- "#2FA096"   # Türkis, Hervorhebung
+grautext <- "#5A5A5A"   # Untertitel, Quelle
+grau     <- "#BDBDBD"   # alles, was nicht zur Aussage gehört
+
+# Ersteller und Datum für die Fusszeile
+ersteller <- "M. Schiefermüller"
+datum     <- format(Sys.Date(), "%d.%m.%Y")
+
+fusszeile <- function(daten) {
+  paste0("Daten: ", daten, "\nDarstellung: ", ersteller, ", ", datum)
+}
+
+# Schriftgrösse für Text in der Grafik: 9 pt (ggplot rechnet in mm)
+pt <- 1 / .pt
+schrift <- 9 * pt
+
+# Zahl mit einer Nachkommastelle, z. B. 4.1
+zahl <- function(x, stellen = 1) format(round(x, stellen), nsmall = stellen, trim = TRUE)
+
+# Gemeinsames Layout
+theme_bericht <- function() {
+  theme_minimal(base_size = 9, base_family = "sans") +
+    theme(
+      plot.title       = element_text(face = "bold", size = 10.5, color = "black", hjust = 0.5),
+      plot.subtitle    = element_text(size = 9, color = grautext, hjust = 0.5, margin = margin(b = 8)),
+      plot.caption     = element_text(size = 7.5, color = grautext, hjust = 0.5),
+      plot.title.position   = "plot",   # Titel, Untertitel und Quelle mittig über der ganzen Grafik
+      plot.caption.position = "plot",
+      axis.text        = element_text(size = 9, color = "grey20"),
+      axis.title       = element_text(size = 9, color = "grey20"),
+      legend.text      = element_text(size = 9),
+      strip.text       = element_text(size = 9, face = "bold", hjust = 0),
+      panel.grid.minor = element_blank()
+    )
+}
+
+# als PNG speichern (16 cm breit), Kopie für den Bericht in bilder/Revision
+speichern <- function(abb, datei, hoehe, breite = 16) {
+  ggsave(here("output", "figures", datei), abb, width = breite, height = hoehe,
+         units = "cm", dpi = 300, bg = "white")
+}
+
+# Massstab und Nordpfeil für Karten in LV95 (Meter)
+# x, y = linke untere Ecke des Massstabs, laenge = ein Abschnitt in km
+# mitte = FALSE: mittlere Zahl weglassen, wenn der Massstab kurz ist
+massstab_nordpfeil <- function(x, y, laenge, mitte = TRUE) {
+  x <- unname(x); y <- unname(y)        # Namen aus st_bbox entfernen
+  m <- laenge * 1000
+  balken <- data.frame(xmin = x + c(0, m), xmax = x + c(m, 2 * m),
+                       ymin = y, ymax = y + m / 8)
+  pfeil  <- data.frame(px = x + 2.6 * m + c(-m / 6, 0, m / 6, 0),
+                       py = y + c(0, m / 7, 0, m * 0.65))
+  list(
+    geom_rect(data = balken, aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax),
+              fill = c("grey20", "white"), color = "grey20", linewidth = 0.3, inherit.aes = FALSE),
+    annotate("text", x = x + c(0, m, 2 * m), y = y - m / 6, vjust = 1, size = 8 * pt,
+             label = c("0", if_else(mitte, as.character(laenge), ""), paste(2 * laenge, "km")), color = "grey20"),
+    geom_polygon(data = pfeil, aes(x = px, y = py), fill = "grey20", inherit.aes = FALSE),
+    annotate("text", x = x + 2.6 * m, y = y + m * 0.75, vjust = 0, label = "N",
+             size = schrift, fontface = "bold", color = "grey20")
+  )
+}
+
+# ---- Grafik ----
+
+# Alle Kantone der Schweiz als grauer Hintergrund
+schweiz <- st_read(here("data", "rohdaten", "swissBOUNDARIES3D_1_5_LV95_LN02.gpkg"),
+                   layer = "tlm_kantonsgebiet", quiet = TRUE) |>
+  st_zm()
+
+kantone_text <- kantone |>
+  group_by(kuerzel) |>
+  summarise() |>                          # Teilflächen eines Kantons zusammenfassen
+  mutate(mitte  = st_centroid(geom),            # Schwerpunkt
+         innen  = st_point_on_surface(geom)) |>  # Punkt sicher in der Fläche
+  st_drop_geometry() |>
+  # JU und LU: Schwerpunkt liegt besser in der Mitte; SO (Exklaven) und BL: Punkt in der Fläche
+  mutate(punkt = if_else(kuerzel %in% c("JU", "LU"), mitte, innen),
+         text  = kuerzel,
+         x = st_coordinates(punkt)[, 1],
+         y = st_coordinates(punkt)[, 2] + if_else(kuerzel == "BS", 5000, 0))   # BS nach Norden, sonst über BL
+
+bb_ch <- st_bbox(schweiz)
+
+abb_gebiet <- ggplot() +
+  geom_sf(data = schweiz, fill = "grey90", color = "white", linewidth = 0.2) +
+  geom_sf(data = kantone, fill = akzent, color = "white", linewidth = 0.3) +
+  geom_label(data = kantone_text, aes(x = x, y = y, label = text),
+             size = 6.5 / .pt, lineheight = 0.9, fontface = "bold",   # klein, damit die Kantone sichtbar bleiben
+             fill = "white", alpha = 0.85, label.size = 0, label.padding = unit(0.08, "lines")) +
+  massstab_nordpfeil(x = bb_ch["xmax"] - 115000, y = bb_ch["ymin"] + 8000, laenge = 25, mitte = FALSE) +
+  coord_sf(crs = st_crs(2056), datum = NA) +
+  theme_bericht() +
+  theme(axis.text = element_blank(), axis.title = element_blank(), panel.grid = element_blank(),
+        plot.title = element_text(hjust = 0.5), plot.subtitle = element_text(hjust = 0.5),
+        plot.caption = element_text(hjust = 0.5)) +   # schmale Karte: Texte mittig
+  labs(title = "Sechs Kantone der Nordwestschweiz\nbilden das Untersuchungsgebiet",
+       subtitle = "Kantone mit Arealstatistik vor und nach Revision 4",
+       caption = fusszeile("swissBOUNDARIES3D (swisstopo); Arealstatistik (BFS)"))
+
+print(abb_gebiet)
+speichern(abb_gebiet, "untersuchungsgebiet.png", hoehe = 8, breite = 10)   # einfache Karte: 10 cm reichen
+```
+
 ## Gruppen im Vergleich
 
 Wo wird viel korrigiert, und ändert das auch die Übergänge? Zwei Masse pro Gruppe:
@@ -235,30 +349,56 @@ pro_gruppe <- bind_rows(
 
 ```{r}
 #| label: fig-gruppen
-#| fig-cap: "Nach Hangneigung und Bauzone. Oben: Anteil der Punkte, deren CC durch die Revision in mindestens einer Erhebung geändert wurde (alle Punkte). Unten: Anteil der Wechsel, deren Übergang geändert wurde (alle Perioden). Gestrichelt: Durchschnitt des Untersuchungsgebiets."
-#| fig-width: 9
-#| fig-height: 6
+#| fig-cap: "Korrigierte Punkte und geänderte Übergänge nach Hangneigung und Bauzone"
+#| fig-width: 6.3
+#| fig-height: 4.7
 
-abb_gruppen <- ggplot(pro_gruppe, aes(x = gruppe, y = anteil, fill = mass)) +
+gruppen_abb <- pro_gruppe |>
+  mutate(gruppe = factor(gruppe, labels = c("0–5°", "5–10°", "10–20°", "20–30°", "≥ 30°",
+                                            "innerhalb", "ausserhalb")),
+         farbe  = case_when(
+           gruppe == "innerhalb"                                         ~ "hervor",
+           mass == "CC korrigiert" & gruppe %in% c("20–30°", "≥ 30°")    ~ "hervor",
+           TRUE                                                          ~ "normal"),
+         mass   = factor(if_else(mass == "CC korrigiert", "Korrigierte Punkte\n[% aller Punkte]",
+                                 "Geänderte Übergänge\n[% der Wechsel]"),
+                         levels = c("Korrigierte Punkte\n[% aller Punkte]",
+                                    "Geänderte Übergänge\n[% der Wechsel]")))
+
+# Beschriftung der Durchschnittslinie, je einmal pro Zeile (zwischen 10–20° und 20–30°)
+mittel_text <- gruppen_abb |>
+  filter(merkmal == "Hangneigung") |>
+  distinct(mass, merkmal, mittel)
+
+# Durchschnittslinie hinter den Balken, Zahlen mit weissem Hintergrund:
+# so wird keine Zahl von der Linie durchgestrichen
+abb_gruppen <- ggplot(gruppen_abb, aes(x = gruppe, y = anteil, fill = farbe)) +
+  geom_hline(aes(yintercept = mittel), linetype = "dashed", color = "grey30", linewidth = 0.4) +
   geom_col(width = 0.7, show.legend = FALSE) +
-  geom_hline(aes(yintercept = mittel), linetype = "dashed", color = "grey30") +   # Durchschnitt
-  geom_text(aes(label = round(anteil, 1)), vjust = -0.4, size = 3) +
-  facet_grid(mass ~ merkmal, scales = "free", space = "free_x") +   # eigene y-Achse pro Mass
-  scale_fill_manual(values = c("CC korrigiert" = "#08519C", "Übergang geändert" = "#6BAED6")) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.15))) +
-  theme_minimal() +
-  theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40"),   # Quelle links, klein, grau
-        plot.caption.position = "plot") +
+  geom_hline(yintercept = 0, color = "grey30", linewidth = 0.3) +   # Nulllinie
+  geom_label(aes(label = zahl(anteil)), vjust = -0.25, size = schrift, fill = "white",
+             label.size = 0, label.padding = unit(0.1, "lines")) +
+  geom_label(data = mittel_text, aes(x = 3.62, y = mittel, label = paste0("Ø ", zahl(mittel), " %")),
+             inherit.aes = FALSE, hjust = 0, vjust = -0.3, size = schrift, color = "grey30",
+             fill = "white", label.size = 0, label.padding = unit(0.1, "lines")) +
+  # Merkmal (Hangneigung, Bauzone) unter den Gruppen, wie eine Achsenbeschriftung
+  facet_grid(mass ~ merkmal, scales = "free", space = "free_x", switch = "both") +
+  scale_fill_manual(values = c("hervor" = akzent, "normal" = grau)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.18)), n.breaks = 4) +
+  theme_bericht() +
   theme(panel.grid.major.x = element_blank(),
-        strip.text = element_text(face = "bold")) +
-  labs(x = NULL, y = "Anteil [%]",
-       caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo); Bauzonen (ARE)")
+        strip.placement = "outside",
+        strip.text.x.bottom = element_text(face = "plain", color = "grey20", hjust = 0.5,
+                                           margin = margin(t = 3, b = 3)),
+        plot.caption = element_text(margin = margin(t = 10)),
+        strip.text.y.left = element_text(angle = 90, hjust = 0.5)) +
+  labs(title = "Steile Hänge werden selten korrigiert, die Bauzone oft,\naber in der Bauzone ändern sich die wenigsten Übergänge",
+       subtitle = "Anteile in %; gestrichelte Linie: Durchschnitt des Untersuchungsgebiets",
+       x = NULL, y = NULL,
+       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo); Bauzonen (ARE)"))
 
 print(abb_gruppen)
-
-# als PNG speichern, Kopie für den Bericht in bilder/Revision
-ggsave(here("output", "figures", "revision_gruppen.png"),
-       abb_gruppen, width = 18, height = 12, units = "cm", dpi = 300, bg = "white")
+speichern(abb_gruppen, "revision_gruppen.png", hoehe = 12)
 ```
 
 Ergebnis:
@@ -328,15 +468,15 @@ Ergebnis:
 
 ## Räumliche Muster: Kantone und Landschaft
 
-Für die Karte ist das Gebiet in Sechsecke von 5 km Durchmesser eingeteilt (rund 2'000 Punkte pro Sechseck). Kleinere Sechsecke hätten zu wenige Wechsel für einen verlässlichen Anteil. Die Sechsecke werden bewusst nicht an den Kantonsgrenzen zerschnitten, damit die Karte die Kantone nicht schon vorgibt. Links ist der Anteil der Punkte dargestellt, deren CC 2018 durch die Revision korrigiert wurde, rechts der Anteil der Wechsel, deren Übergang geändert wurde. Sechsecke mit weniger als 50 Punkten bzw. Wechseln sind hellgrau, weil der Anteil dort zu stark vom Zufall abhängt.
+Für die Karte ist das Gebiet in Sechsecke von 5 km Durchmesser eingeteilt (rund 2'000 Punkte pro Sechseck). Kleinere Sechsecke hätten zu wenige Wechsel für einen verlässlichen Anteil. Die Sechsecke werden bewusst nicht an den Kantonsgrenzen zerschnitten, damit die Karte die Kantone nicht schon vorgibt. Links ist der Anteil der Punkte dargestellt, deren CC 2018 durch die Revision korrigiert wurde, rechts der Anteil der Wechsel, deren Übergang geändert wurde. Sechsecke mit weniger als 50 Punkten bzw. Wechseln sind grau, weil der Anteil dort zu stark vom Zufall abhängt.
 
-Für die Karte ist das Gebiet in Sechsecke von 5 km Durchmesser eingeteilt. Die Sechsecke werden bewusst nicht an den Kantonsgrenzen zerschnitten, damit die Karte die Kantone nicht schon vorgibt. Links ist der Anteil der Punkte dargestellt, deren CC 2018 durch die Revision korrigiert wurde, rechts der Anteil der Wechsel, deren Übergang geändert wurde. Sechsecke mit weniger als 50 Punkten bzw. Wechseln sind hellgrau, weil der Anteil dort zu stark vom Zufall abhängt.
+Die zwei Karten zeigen zwei verschiedene Masse und haben darum zwei Farbschemen, damit man sie nicht verwechselt: links Braun–Weiss–Türkis, rechts Blau–Weiss–Rot. Jede der 5 Klassen enthält 20 % der Sechsecke, so ist jede Farbe etwa gleich oft vertreten. Der Durchschnitt des Gebiets liegt bei beiden Karten in der mittleren Klasse, sie ist weiss und in der Legende mit «Ø» beschriftet. Eine stufenlose Farbskala wurde verworfen, weil sich Werte darauf schlecht ablesen lassen.
 
 ```{r}
 #| label: fig-karte-hex
-#| fig-cap: "Links: Anteil der Punkte, deren CC 2018 durch die Revision geändert wurde. Rechts: Anteil der Wechsel AS09 → AS18, deren Übergang durch die Revision geändert wurde. Pro Sechseck von 5 km. Rot = über dem Durchschnitt des Gebiets, blau = darunter. Hellgrau: weniger als 50 Punkte bzw. Wechsel."
-#| fig-width: 12
-#| fig-height: 6.5
+#| fig-cap: "Korrekturen 2018 und geänderte Übergänge AS09 → AS18 pro Sechseck von 5 km"
+#| fig-width: 6.3
+#| fig-height: 4.5
 #| warning: false
 
 # ---- 1. Sechseck-Raster über das Untersuchungsgebiet legen ----
@@ -345,6 +485,8 @@ gebiet_flaeche <- st_union(kantone)
 hexagone <- st_make_grid(gebiet_flaeche, cellsize = 5000, square = FALSE) |>   # square = FALSE -> Sechsecke
   st_as_sf() |>
   mutate(hex_id = row_number())
+
+hex_grau <- st_intersection(hexagone, gebiet_flaeche)   # grauer Hintergrund für zu kleine Sechsecke
 
 # ---- 2. Punkte und Wechsel ihrem Sechseck zuordnen (nur letzte Periode) ----
 hex_zuordnen <- function(daten) {
@@ -366,66 +508,94 @@ wechsel_hex <- mit_wechsel |>
   filter(periode == "AS09 → AS18") |>
   hex_zuordnen()
 
-# Position der Kantonskürzel: ein Punkt pro Kanton, sicher innerhalb der Fläche
+# Position der Kantonskürzel: JU und LU im Schwerpunkt, SO und BL sicher in der Fläche,
+# BS ausserhalb nördlich, weil der Kanton für ein Kürzel zu klein ist
 kantone_label <- kantone |>
   group_by(kuerzel) |>
   summarise() |>                          # Teilflächen eines Kantons zusammenfassen
-  st_point_on_surface()
+  mutate(mitte = st_centroid(geom), innen = st_point_on_surface(geom)) |>
+  st_drop_geometry() |>
+  mutate(punkt = if_else(kuerzel %in% c("JU", "LU"), mitte, innen),
+         x = st_coordinates(punkt)[, 1],
+         y = st_coordinates(punkt)[, 2] + if_else(kuerzel == "BS", 7000, 0))
 
-# ---- 3. Eine Karte zeichnen: Anteil pro Sechseck, Durchschnitt = weiss ----
-karte_zeichnen <- function(hex_daten, titel, legende, spanne) {
+bb <- st_bbox(gebiet_flaeche)
+
+# ---- 3. Eine Karte zeichnen: 5 Quantilklassen, Klasse mit dem Durchschnitt = weiss ----
+karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_massstab) {
+  mitte <- 100 * mean(hex_daten$geaendert)                       # Durchschnitt des Gebiets
+
   pro_hex <- hex_daten |>
     group_by(hex_id) |>
     summarise(anzahl = n(),
               anteil = 100 * sum(geaendert) / n(),
               .groups = "drop") |>
-    mutate(anteil = if_else(anzahl >= 50, anteil, NA_real_))     # zu wenig = hellgrau
+    filter(anzahl >= 50)                                         # zu wenig = bleibt grau
+
+  # Klassengrenzen: je 20 % der Sechsecke pro Klasse
+  grenzen <- quantile(pro_hex$anteil, c(0.2, 0.4, 0.6, 0.8))
+  g <- zahl(grenzen)
+  namen <- c(paste("<", g[1]), paste(g[1], "–", g[2]),
+             paste0(g[2], " – ", g[3], "\n(Ø ", zahl(mitte), ")"),
+             paste(g[3], "–", g[4]), paste(">", g[4]))
+
+  pro_hex <- pro_hex |>
+    mutate(klasse = cut(anteil, c(-Inf, grenzen, Inf), labels = namen))
 
   karte <- hexagone |>
     inner_join(pro_hex, by = "hex_id") |>
     st_intersection(gebiet_flaeche)                               # nur am Gebietsrand abschneiden
 
-  mitte <- 100 * sum(hex_daten$geaendert) / nrow(hex_daten)      # Durchschnitt des Gebiets
-
-  ggplot() +
-    geom_sf(data = karte, aes(fill = anteil), color = "white", linewidth = 0.1) +
-    geom_sf(data = kantone, fill = NA, color = "grey20", linewidth = 0.8) +   # dicke Kantonsgrenzen
-    geom_sf_label(data = kantone_label, aes(label = kuerzel), size = 3, fontface = "bold",
-                  fill = "white", alpha = 0.8, label.size = 0) +
-    scale_fill_gradient2(name = legende,
-                         low = "#2166AC", mid = "#F7F7F7", high = "#B2182B",
-                         midpoint = mitte, limits = c(mitte - spanne, mitte + spanne),
-                         oob = scales::squish, na.value = "grey95") +
+  abb <- ggplot() +
+    geom_sf(data = hex_grau, aes(fill = zu_wenig), color = "white", linewidth = 0.1) +   # grau in der Legende erklärt
+    geom_sf(data = karte, aes(fill = klasse), color = "white", linewidth = 0.1) +
+    geom_sf(data = kantone, fill = NA, color = "grey25", linewidth = 0.5) +   # Kantonsgrenzen
+    geom_label(data = kantone_label, aes(x = x, y = y, label = kuerzel), size = 8 * pt, fontface = "bold",
+               color = "grey15", fill = "white", label.size = 0.2, label.r = unit(0.1, "lines"),
+               label.padding = unit(0.08, "lines")) +
+    scale_fill_manual(values = c(setNames(farben, namen), setNames("grey88", zu_wenig)),
+                      limits = c(namen, zu_wenig), name = legende) +
     coord_sf(crs = st_crs(2056), datum = NA) +
-    theme_void() +
-    theme(legend.position = "bottom",
-          legend.key.width = unit(1.1, "cm"),
-          legend.title.position = "top",
-          plot.title = element_text(face = "bold", hjust = 0.5)) +
-    labs(title = titel,
-         subtitle = paste0("weiss = Durchschnitt (", round(mitte, 1), " %)"))
+    # Legende: Titel mit Grösse und Einheit oben, 5 Klassen und «zu wenig Daten» darunter
+    guides(fill = guide_legend(nrow = 1, label.position = "bottom", title.position = "top", title.hjust = 0.5,
+                               keywidth = unit(0.95, "cm"), keyheight = unit(0.3, "cm"))) +
+    theme_bericht() +
+    theme(axis.text = element_blank(), axis.title = element_blank(), panel.grid = element_blank(),
+          legend.position = "bottom", legend.text = element_text(size = 7.5),
+          legend.title = element_text(size = 8, color = "grey25"),
+          plot.title = element_text(size = 9, face = "bold", hjust = 0.5)) +
+    labs(title = titel)
+
+  if (mit_massstab) {
+    abb <- abb + massstab_nordpfeil(x = bb["xmax"] - 24000, y = bb["ymin"] + 2000, laenge = 10, mitte = FALSE)
+  }
+  abb
 }
 
-# ---- 4. Beide Karten nebeneinander ----
-karte_cc <- karte_zeichnen(cc_hex, "CC 2018 korrigiert",
-                           "CC geändert [% Punkte]", spanne = 3)
-karte_ue <- karte_zeichnen(wechsel_hex, "Übergang AS09 → AS18 geändert",
-                           "Übergang geändert [% Wechsel]", spanne = 8)
+# ---- 4. Beide Karten nebeneinander, zwei Farbschemen ----
+karte_cc <- karte_zeichnen(cc_hex, "Korrigierte Punkte 2018", "Anteil korrigierter Punkte pro Sechseck [%]", "< 50\nPunkte",
+                           c("#A6611A", "#DFC27D", "#F7F7F7", "#80CDC1", "#018571"), TRUE)   # Braun–Türkis
+karte_ue <- karte_zeichnen(wechsel_hex, "Geänderte Übergänge AS09 → AS18", "Anteil geänderter Wechsel pro Sechseck [%]", "< 50\nWechs.",
+                           c("#0571B0", "#92C5DE", "#F7F7F7", "#F4A582", "#CA0020"), TRUE)   # Blau–Rot
 
-abb_karte <- karte_cc + karte_ue +
-  plot_annotation(caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); swissBOUNDARIES3D (swisstopo)",
-                  theme = theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40")))
+# Abstand zwischen den Karten, damit die zwei Legenden klar getrennt sind; jede Karte mit Massstab und Nordpfeil
+# Einheit und «zu wenig Daten» stehen in den Legenden, kein Untertitel (Titel reicht);
+# Sechseckgrösse und Quintile stehen im Text oben
+abb_karte <- karte_cc + plot_spacer() + karte_ue +
+  plot_layout(widths = c(1, 0.12, 1)) +
+  plot_annotation(
+    title    = "Viele Korrekturen im Luzerner Mittelland, wenige geänderte Übergänge im Aargau",
+    caption  = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); swissBOUNDARIES3D (swisstopo)"),
+    theme    = theme_bericht() +
+      theme(plot.title = element_text(margin = margin(b = 14))))   # Abstand, weil Untertitel fehlt
 
 print(abb_karte)
-
-# als PNG speichern, Kopie für den Bericht in bilder/Revision
-ggsave(here("output", "figures", "revision_karte_hex.png"),
-       abb_karte, width = 20, height = 11, units = "cm", dpi = 300, bg = "white")
+speichern(abb_karte, "revision_karte_hex.png", hoehe = 8.8)
 ```
 
 Ergebnis:
 
-- **Links (Korrekturen):** Hohe Anteile liegen vor allem im Luzerner Mittelland, in Basel und in Teilen von Baselland. Tief ist es im Aargau, im Jura und im hügeligen Süden von Luzern. Auch innerhalb eines Kantons gibt es grosse Unterschiede: Luzern ist im Norden rot und im Süden blau.
+- **Links (Korrekturen):** Hohe Anteile liegen vor allem im Luzerner Mittelland, in Basel und in Teilen von Baselland. Tief ist es im Aargau, im Jura und im hügeligen Süden von Luzern. Auch innerhalb eines Kantons gibt es grosse Unterschiede: Luzern ist im Norden türkis und im Süden braun.
 - **Rechts (Übergänge):** Hier ist der Aargau fast durchgehend blau und hebt sich klar von seinen Nachbarn ab. In den übrigen Kantonen wechseln rote und blaue Flecken, ohne dass ein Kanton als Ganzes auffällt.
 
 **Aussage zu den räumlichen Mustern**
@@ -436,21 +606,25 @@ Ergebnis:
 
 ## Was wird wo korrigiert?
 
-Welche Korrekturen sind je nach Hangneigung typisch? Für alle Punkte, deren CC 2018 durch die Revision geändert wurde, zeigt die Grafik, von welcher Hauptkategorie zu welcher korrigiert wurde. Gezeigt werden die vier wichtigsten Arten. Acker ↔ Grünland und Wald ↔ Grünland fassen beide Richtungen zusammen, alle anderen sind unter «übrige» zusammengefasst. «Grünland → Grünland» heisst: Die CC wurde innerhalb derselben Hauptkategorie geändert.
+Welche Korrekturen sind je nach Hangneigung und Bauzone typisch? Für alle Punkte, deren CC 2018 durch die Revision geändert wurde, zeigt die Grafik, von welcher Hauptkategorie zu welcher korrigiert wurde. Gezeigt werden die vier wichtigsten Arten. Acker ↔ Grünland und Wald ↔ Grünland fassen beide Richtungen zusammen, alle anderen sind unter «übrige» zusammengefasst. «Grünland → Grünland» heisst: Die CC wurde innerhalb derselben Hauptkategorie geändert.
 
-So liest man den Mosaikplot:
+Der Mosaikplot zeigt drei Dimensionen: Hangneigung, Bauzone und Art der Korrektur. Die Fläche wird schrittweise geteilt, jedes Feld ist so gross wie seine Anzahl Korrekturen:
 
-- **Höhe eines Felds:** Anteil der Korrekturart an allen Korrekturen dieser Neigungsklasse. Jede Säule ergibt 100 %, so lässt sich die Zusammensetzung zwischen flachem und steilem Gelände direkt vergleichen.
-- **Breite einer Säule:** Anteil der Neigungsklasse an allen Korrekturen. Breit heisst, dort liegen viele Korrekturen.
-- **Prozentzahl unter der Säule:** Anteil der Punkte der Neigungsklasse, die korrigiert wurden. Diese Zahl berücksichtigt, wie gross die Klasse im Gebiet ist, und zeigt, wie häufig dort korrigiert wird.
+1. **Säulen:** Hangneigung, Breite = Anzahl Korrekturen. 0–5° und 5–10° sind zusammengefasst, weil Rate (4.1 %) und Zusammensetzung fast gleich sind. Ab 20° ist ebenfalls zusammengefasst.
+2. **Blöcke:** jede Säule geteilt in «in Bauzone» (oben) und «ausserhalb» (unten), Höhe = Anteil an den Korrekturen der Säule.
+3. **Felder:** jeder Block geteilt nach Art der Korrektur, Breite = Anteil im Block.
+4. **Zahl unter der Säule:** Anteil der Punkte der Neigungsklasse, die korrigiert wurden.
 
-Eine Variante mit der Fläche der Neigungsklasse als Breite wurde verworfen: Die Säule ab 20° wäre so schmal und niedrig, dass ihre Zusammensetzung kaum lesbar wäre.
+In den Feldern stehen keine Prozente, nur die Namen der grossen Felder. Die Säule ab 20° ist schmal, weil dort nur wenige Korrekturen liegen. Ihre zwei häufigsten Arten ausserhalb der Bauzone (Wald ↔ Grünland, Grünland → Grünland) stehen im Text unten und nicht in der Grafik, damit die Grafik symmetrisch und ruhig bleibt. Eine Variante mit der Fläche (alle Punkte) als Säulenbreite wurde verworfen: Die Säule ab 20° wäre breiter, aber die Grösse eines Felds zeigte nicht mehr die Anzahl Korrekturen.
 
 ```{r}
 #| label: fig-korrektur-neigung
-#| fig-cap: "Mosaikplot der 2018 durch die Revision korrigierten Punkte nach Hangneigung (ab 20° zusammengefasst) und Art der Korrektur (Hauptkategorie vor → nach Revision). Höhe = Anteil an den Korrekturen der Säule, Breite = Anteil an allen Korrekturen, Zahl unter der Säule = Anteil korrigierter Punkte in der Neigungsklasse."
-#| fig-width: 9
-#| fig-height: 5
+#| fig-cap: "Korrekturen 2018 nach Hangneigung, Bauzone und Art der Korrektur (Hauptkategorie vor → nach Revision)"
+#| fig-width: 6.3
+#| fig-height: 4.3
+
+blau_d   <- "#08519C"   # Blautöne wie in den übrigen Grafiken
+blau_h   <- "#6BAED6"
 
 # Hauptkategorie aus der ersten Ziffer der CC
 hk <- function(cc) {
@@ -466,93 +640,108 @@ hk <- function(cc) {
 
 arten <- c("Acker ↔ Grünland", "Siedlung → Siedlung", "Grünland → Grünland", "Wald ↔ Grünland", "übrige")
 
-korrekturen <- uebergaenge |>
-  filter(periode == "AS09 → AS18", nach_o != nach_r) |>      # CC 2018 vor und nach Revision verschieden
+# Alle Punkte 2018 mit drei Neigungsklassen
+punkte_2018 <- uebergaenge |>
+  filter(periode == "AS09 → AS18") |>
+  mutate(neigung_3 = factor(case_when(neigung < 10 ~ "0–10°",
+                                      neigung < 20 ~ "10–20°",
+                                      TRUE         ~ "≥ 20°"),
+                            levels = c("0–10°", "10–20°", "≥ 20°")),
+         bauzone   = factor(bauzone, levels = c("ausserhalb Bauzone", "in Bauzone")))
+
+korrekturen <- punkte_2018 |>
+  filter(nach_o != nach_r) |>                       # CC 2018 vor und nach Revision verschieden
   mutate(korrektur = paste(hk(nach_o), "→", hk(nach_r)),
          korrektur = case_when(
            korrektur %in% c("Ackerland → Grünland", "Grünland → Ackerland") ~ "Acker ↔ Grünland",
            korrektur %in% c("Wald → Grünland", "Grünland → Wald")           ~ "Wald ↔ Grünland",
            korrektur %in% c("Siedlung → Siedlung", "Grünland → Grünland")   ~ korrektur,
            TRUE                                                             ~ "übrige"),
-         korrektur = factor(korrektur, levels = rev(arten)),               # rev: Acker zuoberst
-         neigung_klasse = if_else(neigung_klasse %in% c("20–30°", "≥ 30°"), "≥ 20°", neigung_klasse),
-         neigung_klasse = factor(neigung_klasse, levels = c("0–5°", "5–10°", "10–20°", "≥ 20°")))
+         korrektur = factor(korrektur, levels = arten))
 
-# ---- Mosaikplot: Breite = Anzahl korrigierter Punkte, Höhe = Anteil der Korrektur in der Säule ----
+# ---- 1. Säulen: Breite = Anzahl Korrekturen, dazu Anteil korrigierter Punkte ----
+luecke <- 0.012                                     # Abstand zwischen den Säulen
+spalten <- korrekturen |>
+  count(neigung_3, name = "korr") |>
+  left_join(count(punkte_2018, neigung_3, name = "alle"), by = "neigung_3") |>
+  mutate(rate = 100 * korr / alle,
+         x1 = cumsum(korr) / sum(korr),             # rechte Kante (0 bis 1)
+         x0 = lag(x1, default = 0))                 # linke Kante = rechte Kante davor
 
-# Alle Punkte 2018 pro Neigungsklasse (für die Korrekturrate unter der Säule)
-alle_neigung <- uebergaenge |>
-  filter(periode == "AS09 → AS18") |>
-  mutate(neigung_klasse = if_else(neigung_klasse %in% c("20–30°", "≥ 30°"), "≥ 20°", neigung_klasse),
-         neigung_klasse = factor(neigung_klasse, levels = c("0–5°", "5–10°", "10–20°", "≥ 20°"))) |>
-  count(neigung_klasse, name = "punkte_alle")
+# ---- 2. Blöcke: Höhe = Anteil Bauzone / ausserhalb an den Korrekturen der Säule ----
+bloecke <- korrekturen |>
+  count(neigung_3, bauzone, name = "n_block") |>
+  group_by(neigung_3) |>
+  mutate(y1 = cumsum(n_block) / sum(n_block),
+         y0 = lag(y1, default = 0)) |>
+  ungroup()
 
-# Pro Feld (Neigung x Korrektur): Anzahl Punkte und Anteil in der Säule
+# ---- 3. Felder: Breite = Anteil der Korrekturart im Block ----
 felder <- korrekturen |>
-  count(neigung_klasse, korrektur, name = "punkte") |>
-  group_by(neigung_klasse) |>
-  mutate(anteil = 100 * punkte / sum(punkte)) |>
-  ungroup()
-
-# Säulen: Breite = Anteil an allen korrigierten Punkten, Rate = Anteil korrigierter Punkte in der Klasse
-spalten <- felder |>
-  group_by(neigung_klasse) |>
-  summarise(punkte_korr = sum(punkte), .groups = "drop") |>
-  left_join(alle_neigung, by = "neigung_klasse") |>
-  arrange(neigung_klasse) |>
-  mutate(rate  = 100 * punkte_korr / punkte_alle,
-         x_max = cumsum(punkte_korr) / sum(punkte_korr),   # rechte Kante (0 bis 1)
-         x_min = lag(x_max, default = 0))                  # linke Kante = rechte Kante davor
-
-# Felder: Höhe = Anteil der Korrektur in der Säule (übereinander stapeln)
-felder <- felder |>
-  left_join(spalten, by = "neigung_klasse") |>
-  group_by(neigung_klasse) |>
+  count(neigung_3, bauzone, korrektur) |>
+  left_join(select(spalten, neigung_3, x0, x1), by = "neigung_3") |>
+  left_join(select(bloecke, neigung_3, bauzone, y0, y1), by = c("neigung_3", "bauzone")) |>
+  group_by(neigung_3, bauzone) |>
   arrange(korrektur, .by_group = TRUE) |>
-  mutate(y_max = cumsum(punkte) / sum(punkte),
-         y_min = lag(y_max, default = 0)) |>
+  mutate(anteil = 100 * n / sum(n),
+         a1 = cumsum(n) / sum(n),
+         a0 = lag(a1, default = 0),
+         xa = x0 + luecke / 2 + (x1 - x0 - luecke) * a0,
+         xb = x0 + luecke / 2 + (x1 - x0 - luecke) * a1) |>
   ungroup()
 
-# Beschriftung unter der Säule: Klasse und Korrekturrate
-beschriftung <- paste0(spalten$neigung_klasse, "\n",
-                       format(round(spalten$rate, 2), nsmall = 2), " %\nkorrigiert")
+# Namen nur in Feldern, die gross genug sind
+namen <- felder |>
+  filter(xb - xa > 0.2, y1 - y0 > 0.12) |>
+  mutate(farbe = if_else(korrektur %in% c("Acker ↔ Grünland", "Siedlung → Siedlung"), "white", "grey15"))
+
+# Hinweis neben der schmalen Säule ab 20°: die zwei häufigsten Arten ausserhalb der Bauzone
+steil <- felder |>
+  filter(neigung_3 == "≥ 20°", bauzone == "ausserhalb Bauzone", korrektur != "übrige") |>
+  arrange(desc(anteil)) |>
+  head(2)
+steil_text <- paste0("ab 20°, ausserhalb:\n",
+                     paste0(steil$korrektur, " ", round(steil$anteil), " %", collapse = "\n"))
 
 abb_neigung <- ggplot(felder) +
-  geom_rect(aes(xmin = x_min, xmax = x_max, ymin = y_min, ymax = y_max, fill = korrektur),
-            color = "white", linewidth = 1) +
-  geom_text(aes(x = (x_min + x_max) / 2, y = (y_min + y_max) / 2,
-                label = if_else(anteil >= 4, paste0(round(anteil), " %"), "")),   # nur Zahl, Namen in Legende
-            size = 3.2) +
-  scale_x_continuous(breaks = (spalten$x_min + spalten$x_max) / 2,
-                     labels = beschriftung, expand = c(0, 0)) +
-  scale_y_continuous(labels = function(w) paste0(100 * w, " %"), expand = c(0, 0)) +
-  # Farben nach Okabe-Ito: auch bei Rot-Grün-Schwäche unterscheidbar
-  scale_fill_manual(name = NULL, breaks = arten,
-                    values = c("Acker ↔ Grünland" = "#E69F00", "Siedlung → Siedlung" = "#CC79A7",
-                               "Grünland → Grünland" = "#56B4E9", "Wald ↔ Grünland" = "#009E73",
-                               "übrige" = "#D9D9D9")) +
-  theme_minimal() +
-  theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40"),   # Quelle links, klein, grau
-        plot.caption.position = "plot") +
-  theme(panel.grid = element_blank(), legend.position = "right") +
-  labs(x = "Hangneigung (Säulenbreite = Anteil an allen Korrekturen)",
-       y = "Anteil an den Korrekturen der Säule",
-       caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo)")
+  geom_rect(aes(xmin = xa, xmax = xb, ymin = y0, ymax = y1, fill = korrektur), color = "white", linewidth = 0.5) +
+  geom_text(data = namen, aes(x = (xa + xb) / 2, y = (y0 + y1) / 2, label = korrektur, color = farbe), size = schrift) +
+  scale_color_identity() +
+  scale_fill_manual(values = c("Acker ↔ Grünland" = akzent, "Siedlung → Siedlung" = blau_d,
+                               "Grünland → Grünland" = blau_h, "Wald ↔ Grünland" = "#A8D5CF",
+                               "übrige" = "#DDDDDD"),
+                    name = NULL) +
+  scale_x_continuous(breaks = (spalten$x0 + spalten$x1) / 2,
+                     labels = paste0(spalten$neigung_3, "\n", zahl(spalten$rate), " %"),
+                     expand = c(0, 0)) +
+  # Blöcke als y-Achse beschriften, so sind Titel, Achse und Legende links bündig
+  scale_y_continuous(breaks = c(0.4, 0.92), labels = c("ausserhalb\nBauzone", "in\nBauzone"),
+                     expand = c(0, 0)) +
+  coord_cartesian(clip = "off") +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE)) +
+  theme_bericht() +
+  theme(panel.grid = element_blank(), legend.position = "bottom",
+        legend.margin = margin(0, 0, 0, 0),
+        axis.text.y = element_text(lineheight = 0.9, hjust = 1),
+        axis.title.x = element_text(hjust = 0.14, margin = margin(t = 6)),   # mittig unter der ganzen Grafik
+        legend.box.margin = margin(0, 60, 0, 0),                           # Legende ebenfalls mittig
+        plot.margin = margin(5, 5, 5, 5)) +   # kein einseitiger Rand: Titel und Legende stehen mittig
+  labs(title = "Am häufigsten wird im Flachland Acker ↔ Grünland korrigiert,\nin der Bauzone meist innerhalb der Siedlung",
+       subtitle = "Korrekturen 2018 (CC vor ≠ nach Revision)\nFläche eines Felds = Anzahl Korrekturen",
+       x = "Hangneigung (Breite = Anzahl Korrekturen; Zahl = Anteil korrigierter Punkte)", y = NULL,
+       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo); Bauzonen (ARE)"))
 
 print(abb_neigung)
-
-# als PNG speichern, Kopie für den Bericht in bilder/Revision
-ggsave(here("output", "figures", "revision_korrektur_neigung.png"),
-       abb_neigung, width = 18, height = 10, units = "cm", dpi = 300, bg = "white")
+speichern(abb_neigung, "revision_korrektur_neigung.png", hoehe = 11)
 ```
 
 Ergebnis:
 
-- **Häufigkeit:** Im flachsten Gebiet (0–5°) wurden `r format(round(spalten$rate[1], 2), nsmall = 2)` % der Punkte korrigiert, ab 20° nur `r format(round(spalten$rate[4], 2), nsmall = 2)` %. Weil steiles Gebiet zudem klein ist, gibt es dort insgesamt wenige Korrekturen (schmale Säule).
-- **Im Flachland (0–10°)** ist fast die Hälfte der dortigen Korrekturen Acker ↔ Grünland (48–49 %), dazu kommt Siedlung → Siedlung (19–26 %). Es geht also vor allem um die Unterscheidung von Acker und Wiese und um Details innerhalb der Siedlung.
-- **Mit zunehmender Neigung** nimmt Acker ↔ Grünland ab (10–20°: 29 %), Korrekturen innerhalb des Grünlands (15 %) und am Waldrand (13 %) nehmen zu.
-- **Ab 20°** dominieren Wald ↔ Grünland (30 %) und Grünland → Grünland (27 %). Acker und Siedlung spielen kaum noch eine Rolle. An steilen Hängen wird also vor allem am Waldrand und bei der Art des Grünlands korrigiert.
-- Der Anteil «übrige» steigt mit der Neigung (18 % → 34 %): Steile Hänge haben vielfältigere Korrekturen.
+- **Häufigkeit:** Im flachen Gelände (0–10°) wurden `r zahl(spalten$rate[1])` % der Punkte korrigiert, ab 20° nur `r zahl(spalten$rate[3])` %. Weil steiles Gelände zudem klein ist, liegen dort nur `r round(100 * spalten$korr[3] / sum(spalten$korr))` % aller Korrekturen (schmale Säule).
+- **In der Bauzone** sind in allen Neigungsklassen drei Viertel bis vier Fünftel der Korrekturen «Siedlung → Siedlung» (74–81 %). Es geht um Details innerhalb der Siedlung.
+- **Ausserhalb der Bauzone im Flachland** sind 61 % der Korrekturen Acker ↔ Grünland. Es geht also vor allem um die Unterscheidung von Acker und Wiese.
+- **Ausserhalb mit zunehmender Neigung** nimmt Acker ↔ Grünland ab (10–20°: 33 %). Ab 20° dominieren Wald ↔ Grünland (31 %) und Grünland → Grünland (29 %). An steilen Hängen wird also vor allem am Waldrand und bei der Art des Grünlands korrigiert.
+- **Bauzone:** Ihr Anteil an den Korrekturen sinkt mit der Neigung (0–10°: 23 %, ab 20°: 5 %).
 
 ```{r}
 # Anteil «Siedlung → Siedlung» an den Korrekturen in der Bauzone
