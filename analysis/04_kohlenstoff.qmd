@@ -188,28 +188,100 @@ pro_art_top <- pro_art |>
 
 ```{r}
 #| label: fig-kohlenstoff
-#| fig-cap: "Veränderung der Netto-Bilanz durch die Revision pro Übergangsart und Periode, in Prozent des bewegten CO₂ (brutto, Original) der Periode. Positiv = mehr Emission bzw. weniger Senke nach der Revision. Gezeigt sind die acht Übergangsarten mit der grössten Änderung."
-#| fig-width: 9
-#| fig-height: 5
+#| fig-cap: "Änderung der CO₂-Bilanz durch die Revision pro Übergangsart und Periode"
+#| fig-width: 6.3
+#| fig-height: 4.3
 
-abb_co2_art <- ggplot(pro_art_top, aes(x = diff, y = art, fill = periode)) +
-  geom_col(position = "dodge", width = 0.7) +
-  geom_vline(xintercept = 0, color = "grey30") +
-  scale_fill_brewer(palette = "Blues", name = "Periode") +
-  theme_minimal() +
-  theme(panel.grid.major.y = element_blank(),
-        legend.position = "bottom") +
-  theme(plot.caption = element_text(hjust = 0, size = 8, color = "grey40"),
-        plot.caption.position = "plot") +
-  labs(x = "Änderung der Bilanz [% des bewegten CO2]", y = NULL,
-       caption = "Daten: Arealstatistik vor und nach Revision 4 (BFS); Kohlenstoffvorräte NIR 2026, Tab. 6-4")
+# ---- Einstellungen für alle Berichtsgrafiken (gelten auch für die folgenden Grafiken) ----
+# Farben aus dem Bericht (_quarto.yml)
+akzent   <- "#2FA096"   # Türkis, Hervorhebung
+grautext <- "#5A5A5A"   # Untertitel, Quelle
+grau     <- "#BDBDBD"   # alles, was nicht zur Aussage gehört
+
+# Ersteller und Datum für die Fusszeile
+ersteller <- "M. Schiefermüller"
+datum     <- format(Sys.Date(), "%d.%m.%Y")
+
+fusszeile <- function(daten) {
+  paste0("Daten: ", daten, "\nDarstellung: ", ersteller, ", ", datum)
+}
+
+# Schriftgrösse für Text in der Grafik: 9 pt (ggplot rechnet in mm)
+pt <- 1 / .pt
+schrift <- 9 * pt
+
+# Zahl mit einer Nachkommastelle, z. B. 4.1
+zahl <- function(x, stellen = 1) format(round(x, stellen), nsmall = stellen, trim = TRUE)
+
+# Gemeinsames Layout
+theme_bericht <- function() {
+  theme_minimal(base_size = 9, base_family = "sans") +
+    theme(
+      plot.title       = element_text(face = "bold", size = 10.5, color = "black", hjust = 0.5),
+      plot.subtitle    = element_text(size = 9, color = grautext, hjust = 0.5, margin = margin(b = 8)),
+      plot.caption     = element_text(size = 7.5, color = grautext, hjust = 0.5),
+      plot.title.position   = "plot",   # Titel, Untertitel und Quelle mittig über der ganzen Grafik
+      plot.caption.position = "plot",
+      axis.text        = element_text(size = 9, color = "grey20"),
+      axis.title       = element_text(size = 9, color = "grey20"),
+      legend.text      = element_text(size = 9),
+      strip.text       = element_text(size = 9, face = "bold", hjust = 0),
+      panel.grid.minor = element_blank()
+    )
+}
+
+# als PNG speichern (16 cm breit), Kopie für den Bericht in bilder/Revision
+speichern <- function(abb, datei, hoehe) {
+  ggsave(here("output", "figures", datei), abb, width = 16, height = hoehe,
+         units = "cm", dpi = 300, bg = "white")
+}
+
+# ---- Grafik ----
+
+# Sortiert nach der jüngsten Periode, grösste Zunahme zuoberst
+reihenfolge <- pro_art_top |>
+  filter(periode == "AS09 → AS18") |>
+  arrange(diff) |>
+  pull(art) |>
+  as.character()
+
+co2_abb <- pro_art_top |>
+  mutate(art = factor(art, levels = reihenfolge))
+
+# Ausgleich in der jüngsten Periode (alle Übergangsarten): Zunahmen, Abnahmen, Summe
+ausgleich <- pro_art |>
+  filter(periode == "AS09 → AS18") |>
+  summarise(plus = sum(diff[diff > 0]), minus = sum(diff[diff < 0]), netto = sum(diff))
+grenze_x <- max(abs(co2_abb$diff))
+
+abb_co2_art <- ggplot(co2_abb, aes(x = diff, y = art, fill = periode)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
+  geom_vline(xintercept = 0, color = "grey20", linewidth = 0.4) +    # Nulllinie
+  annotate("text", x = c(-0.03, 0.03) * grenze_x, y = length(reihenfolge) + 0.6, hjust = c(1, 0), vjust = 0,
+           label = c("← weniger Emission", "mehr Emission →"), size = schrift, color = grautext) +
+  scale_fill_manual(values = c("AS85 → AS97" = "#E3E3E3", "AS97 → AS09" = grau, "AS09 → AS18" = akzent),
+                    name = NULL) +
+  # keine Zahlen an den Balken: die Achse zeigt die Grösse, die wichtigen Werte stehen im Text
+  scale_x_continuous(expand = expansion(mult = c(0.05, 0.05)), n.breaks = 5) +
+  coord_cartesian(clip = "off") +
+  theme_bericht() +
+  # Legende unten rechts im Diagramm: dort ist Platz, und die Grafik wird kompakter
+  theme(panel.grid.major.y = element_blank(), legend.position = c(0.99, 0.03),
+        legend.justification = c(1, 0), legend.direction = "vertical",
+        legend.background = element_rect(fill = "white", color = NA),
+        legend.key.size = unit(0.35, "cm"),
+        plot.subtitle = element_text(margin = margin(b = 16))) +   # Platz für «weniger/mehr Emission»
+  labs(title = "In der jüngsten Periode erhöht die Revision die Emission,\nvor allem durch Wald → Grünland",
+       subtitle = paste0("Änderung der Netto-Bilanz durch die Revision [% des bewegten CO2], 8 grösste Übergangsarten\n",
+                         "Zunahmen und Abnahmen gleichen sich zu einem grossen Teil aus"),
+       x = NULL, y = NULL,
+       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); Kohlenstoffvorräte NIR 2026, Tab. 6-4"))
 
 print(abb_co2_art)
-
-# als PNG speichern, Kopie für den Bericht in bilder/Revision
-ggsave(here("output", "figures", "co2_uebergangsart.png"),
-       abb_co2_art, width = 18, height = 10, units = "cm", dpi = 300, bg = "white")
+speichern(abb_co2_art, "co2_uebergangsart.png", hoehe = 10)
 ```
+
+Ausgleich in der jüngsten Periode (AS09 → AS18, alle Übergangsarten): Einige Übergangsarten erhöhen die Emission um zusammen `r zahl(ausgleich$plus)` %, andere senken sie um `r zahl(-ausgleich$minus)` % (in % des bewegten CO₂). Sie gleichen sich also zu `r round(-100 * ausgleich$minus / ausgleich$plus)` % aus, netto bleibt eine Erhöhung von `r zahl(ausgleich$netto)` %.
 
 ## CO₂-Wirkung pro Übergang (Matrizen)
 
