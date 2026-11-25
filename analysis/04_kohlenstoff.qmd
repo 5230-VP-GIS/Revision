@@ -409,3 +409,258 @@ print(seite_co2)
 ggsave(here("output", "figures", "co2_uebergaenge_cc_17_klassen.png"),
        seite_co2, width = 17.5, height = 22, units = "cm", dpi = 300, bg = "white")
 ```
+
+## Korrekturen und ihre CO₂-Wirkung (Alluvialdiagramm)
+
+Welche Korrekturen der Revision wirken wie stark, und wie viel bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten drei Achsen sind Klassen: Klasse 2009, Klasse 2018 vor und nach der Revision. Auf der vierten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung (kt), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
+
+Ab der Klasse 2018 vor Revision werden die Bänder pro Korrektur (Klasse 2018 vor → nach) zusammengefasst. Das ist mit unserer Methode exakt: Die Revision ändert die Klasse 2009 fast nie, also bleibt der Anfangsvorrat gleich und die Wirkung hängt nur vom Endvorrat ab, also von der Klasse 2018 vor und nach (beide mit den Vorräten 2018). Nach NIR-Methode (Bodenänderung über 20 Jahre verteilt, Vorräte aus verschiedenen Jahren) wäre auch die Klasse 2009 von Bedeutung.
+
+```{r}
+# Nur AS09 → AS18 und nur Punkte, deren Übergang die Revision ändert
+geaendert_09_18 <- uebergaenge |>
+  filter(periode == "AS09 → AS18", geaendert)
+
+# CO2 pro Punkt, vor und nach Revision (aus «wechsel» oben).
+# Ohne Wechsel fehlt ein Punkt in «wechsel», sein CO2 ist dann 0.
+co2_punkt <- wechsel |>
+  filter(periode == "AS09 → AS18", geaendert) |>
+  select(RELI, fassung, co2) |>
+  pivot_wider(names_from = fassung, values_from = co2, values_fill = 0)
+
+allu <- geaendert_09_18 |>
+  select(RELI, cc09 = von_r, cc18_vor = nach_o, cc18_nach = nach_r) |>
+  left_join(co2_punkt, by = "RELI") |>
+  replace_na(list(original = 0, revidiert = 0)) |>
+  mutate(wirkung = revidiert - original)   # t CO2 pro Punkt, + = mehr Emission durch die Revision
+
+# Kontrolle: Netto in kt (muss gleich sein wie die Differenz in der Tabelle oben)
+sum(allu$wirkung) / 1000
+```
+
+```{r}
+# Klassen auf den Achsen, von oben nach unten (die übrigen CC werden zusammengefasst)
+klassen <- c("12" = "Wald", "34" = "Feldgehölz", "32" = "Gebüsch", "31" = "Dauergrünland",
+             "21" = "Ackerland", "42" = "Feuchtgebiet", "54" = "Bäume Siedlung",
+             "52" = "Kraut Siedlung", "51" = "Gebäude")
+reihenfolge <- c(klassen, "übrige CC")
+uebrige_cc  <- setdiff(sort(unique(vorrat$cc)), as.numeric(names(klassen)))
+
+klasse_name <- function(cc) {
+  ifelse(as.character(cc) %in% names(klassen), klassen[as.character(cc)], "übrige CC")
+}
+
+# Sortierschlüssel: zuerst nach Klasse auf der Achse, innerhalb «übrige CC» nach Code
+rang <- function(cc) match(klasse_name(cc), reihenfolge) * 100 + cc
+
+# Hervorgehobene Korrekturen (Klasse 2018 vor → nach), alle anderen grau
+# gleiche Farbe = gleiches Thema, dunkel/hell = Hin- und Rückrichtung
+hervorheben <- data.frame(
+  cc18_vor  = c(12, 12, 21, 31, 51, 52),
+  cc18_nach = c(31, 34, 31, 21, 52, 51),
+  farbe     = c("#1B7837", "#7FBF7B", "#B8860B", "#F1D38A", "#762A83", "#C2A5CF")
+)
+
+allu <- allu |>
+  mutate(k09       = klasse_name(cc09),
+         k18_vor   = klasse_name(cc18_vor),
+         k18_nach  = klasse_name(cc18_nach))
+```
+
+```{r}
+# ---- Lage der Bänder ----
+# y zählt von oben nach unten in ha (1 Punkt = 1 ha)
+n_punkte <- nrow(allu)
+luecke   <- 0.015 * n_punkte    # Abstand zwischen zwei Klassen
+balken   <- 0.04                # Breite der Klassenbalken (x-Einheiten)
+x_achse  <- 1:4
+
+# Oberkante und Unterkante jeder Klasse auf einer Achse
+klassen_lage <- function(klasse) {
+  data.frame(klasse = klasse) |>
+    count(klasse) |>
+    mutate(klasse = factor(klasse, levels = reihenfolge)) |>
+    arrange(klasse) |>
+    mutate(oben  = cumsum(lag(n, default = 0)) + (row_number() - 1) * luecke,
+           unten = oben + n,
+           klasse = as.character(klasse))
+}
+lage_1 <- klassen_lage(allu$k09)
+lage_2 <- klassen_lage(allu$k18_vor)
+lage_3 <- klassen_lage(allu$k18_nach)
+
+# Abschnitt 1 (Klasse 2009 → Klasse 2018 vor): ein Band pro Klasse 2009 und Korrektur
+abschnitt_1 <- allu |>
+  count(k09, k18_vor, cc18_vor, cc18_nach) |>
+  left_join(hervorheben, by = c("cc18_vor", "cc18_nach"))
+
+# an Achse 1 innerhalb der Klasse nach Ziel sortiert stapeln
+abschnitt_1 <- abschnitt_1 |>
+  arrange(match(k09, reihenfolge), rang(cc18_vor), rang(cc18_nach)) |>
+  left_join(select(lage_1, k09 = klasse, oben_1 = oben), by = "k09") |>
+  group_by(k09) |>
+  mutate(y1 = oben_1 + cumsum(n) - n) |>
+  ungroup()
+
+# an Achse 2 nach Korrektur stapeln, damit jede Korrektur ein zusammenhängendes Bündel ist
+abschnitt_1 <- abschnitt_1 |>
+  arrange(rang(cc18_vor), rang(cc18_nach), match(k09, reihenfolge)) |>
+  left_join(select(lage_2, k18_vor = klasse, oben_2 = oben), by = "k18_vor") |>
+  group_by(k18_vor) |>
+  mutate(y2 = oben_2 + cumsum(n) - n) |>
+  ungroup()
+
+# Abschnitte 2 und 3: ein Band pro Korrektur (Bündel)
+buendel <- allu |>
+  group_by(cc18_vor, cc18_nach, k18_vor, k18_nach) |>
+  summarise(n = n(), kt = sum(wirkung) / 1000, .groups = "drop") |>
+  left_join(hervorheben, by = c("cc18_vor", "cc18_nach"))
+
+# Start an Achse 2 = oberstes Band des Bündels aus Abschnitt 1
+start_2 <- abschnitt_1 |>
+  group_by(cc18_vor, cc18_nach) |>
+  summarise(y2 = min(y2), .groups = "drop")
+buendel <- left_join(buendel, start_2, by = c("cc18_vor", "cc18_nach"))
+
+# an Achse 3 innerhalb der Klasse nach Herkunft sortiert stapeln
+buendel <- buendel |>
+  arrange(rang(cc18_nach), rang(cc18_vor)) |>
+  left_join(select(lage_3, k18_nach = klasse, oben_3 = oben), by = "k18_nach") |>
+  group_by(k18_nach) |>
+  mutate(y3 = oben_3 + cumsum(n) - n) |>
+  ungroup()
+
+# Achse 4: Breite = |kt|, auf dieselbe Gesamthöhe skaliert wie die Fläche
+emission <- sum(buendel$kt[buendel$kt > 0])
+senke    <- -sum(buendel$kt[buendel$kt < 0])
+masstab  <- n_punkte / (emission + senke)   # ha Höhe pro kt
+null     <- emission * masstab              # Lage der Nulllinie
+
+buendel <- buendel |>
+  mutate(h4 = abs(kt) * masstab) |>
+  mutate(seite = if_else(kt > 0, "Emission", "Senke")) |>
+  arrange(y3) |>                            # gleiche Reihenfolge wie an Achse 3
+  group_by(seite) |>
+  mutate(y4 = if_else(seite == "Emission", cumsum(h4) - h4, null + cumsum(h4) - h4)) |>
+  ungroup()
+```
+
+```{r}
+# ---- Bänder als Polygone ----
+# S-förmiges Band von (x0, oben0, Höhe h0) nach (x1, oben1, Höhe h1)
+band <- function(x0, x1, oben0, h0, oben1, h1) {
+  t <- seq(0, 1, length.out = 30)
+  s <- 3 * t^2 - 2 * t^3                    # flach am Anfang und am Ende
+  x     <- x0 + (x1 - x0) * t
+  oben  <- oben0 + (oben1 - oben0) * s
+  unten <- (oben0 + h0) + ((oben1 + h1) - (oben0 + h0)) * s
+  data.frame(x = c(x, rev(x)), y = c(oben, rev(unten)))
+}
+
+baender <- list()
+
+for (i in 1:nrow(abschnitt_1)) {
+  r <- abschnitt_1[i, ]
+  b <- band(x_achse[1] + balken, x_achse[2], r$y1, r$n, r$y2, r$n)
+  b$id <- paste("a", i); b$farbe <- r$farbe
+  baender[[length(baender) + 1]] <- b
+}
+
+for (i in 1:nrow(buendel)) {
+  r <- buendel[i, ]
+  b2 <- band(x_achse[2] + balken, x_achse[3], r$y2, r$n, r$y3, r$n)    # Korrektur
+  b3 <- band(x_achse[3] + balken, x_achse[4], r$y3, r$n, r$y4, r$h4)   # ha → kt
+  b2$id <- paste("b", i); b3$id <- paste("c", i)
+  b2$farbe <- r$farbe;    b3$farbe <- r$farbe
+  baender[[length(baender) + 1]] <- b2
+  baender[[length(baender) + 1]] <- b3
+}
+
+baender <- bind_rows(baender)
+```
+
+```{r}
+#| label: fig-alluvial
+#| fig-cap: "Korrekturen der Revision und ihre CO₂-Wirkung, AS09 → AS18"
+#| fig-width: 6.3
+#| fig-height: 5.1
+#| warning: false
+
+# Beschriftungen
+alle_lagen <- bind_rows(mutate(lage_1, x = x_achse[1]),
+                        mutate(lage_2, x = x_achse[2]),
+                        mutate(lage_3, x = x_achse[3]))
+# Achse 3: nur grosse Klassen beschriften. Achse 2 braucht keine Namen,
+# die Klassen liegen dort etwa auf gleicher Höhe wie auf Achse 1.
+gross <- filter(alle_lagen, x == x_achse[3], n >= 0.025 * n_punkte)
+
+# Achse 1: Beschriftung in der Mitte der Klasse, kleine Klassen so weit verschieben,
+# dass sich die Namen nicht überlappen
+links <- filter(alle_lagen, x == 1) |>
+  mutate(y = (oben + unten) / 2)
+for (i in 2:nrow(links)) {
+  links$y[i] <- max(links$y[i], links$y[i - 1] + 0.035 * n_punkte)
+}
+
+kt_text <- function(x) gsub("-", "−", sprintf("%+.0f kt", x))
+unten_4 <- (emission + senke) * masstab
+
+ticks <- pretty(c(-senke, emission))
+ticks <- ticks[ticks > -senke & ticks < emission & ticks != 0]
+
+anteil   <- 100 * n_punkte / sum(uebergaenge$periode == "AS09 → AS18")
+kantone  <- paste(sort(unique(uebergaenge$kuerzel)), collapse = ", ")
+oberkante <- -0.05 * n_punkte    # Höhe der Achsentitel
+
+abb_alluvial <- ggplot() +
+  # Bänder: zuerst grau, dann farbig darüber
+  geom_polygon(data = filter(baender, is.na(farbe)), aes(x, y, group = id),
+               fill = grau, alpha = 0.5) +
+  geom_polygon(data = filter(baender, !is.na(farbe)), aes(x, y, group = id, fill = farbe),
+               alpha = 0.85) +
+  scale_fill_identity() +
+  # Klassenbalken und Achse 4
+  geom_rect(data = alle_lagen, aes(xmin = x, xmax = x + balken, ymin = oben, ymax = unten),
+            fill = "grey25") +
+  annotate("rect", xmin = x_achse[4], xmax = x_achse[4] + balken, ymin = 0, ymax = unten_4,
+           fill = "grey25") +
+  annotate("segment", x = x_achse[4] - 0.06, xend = x_achse[4] + balken + 0.06,
+           y = null, yend = null, linewidth = 0.6) +
+  # Skala rechts an der Achse 4
+  annotate("text", x = x_achse[4] + balken + 0.08, y = null, label = "0", hjust = 0,
+           size = 8 * pt, fontface = "bold") +
+  annotate("segment", x = x_achse[4] + balken, xend = x_achse[4] + balken + 0.03,
+           y = null - ticks * masstab, yend = null - ticks * masstab, linewidth = 0.3) +
+  annotate("text", x = x_achse[4] + balken + 0.05, y = null - ticks * masstab,
+           label = gsub("-", "−", sprintf("%+d", ticks)), hjust = 0, size = 7 * pt, color = grautext) +
+  # Klassennamen
+  geom_text(data = links, aes(x = x - 0.03, y = y, label = klasse), hjust = 1, size = 8 * pt) +
+  geom_label(data = gross, aes(x = x + balken + 0.02, y = (oben + unten) / 2, label = klasse),
+             hjust = 0, size = 7 * pt, fill = alpha("white", 0.7), label.size = 0,
+             label.padding = unit(0.08, "lines")) +
+  # Netto als Klammer
+  annotate("path", x = x_achse[4] + c(0.42, 0.45, 0.45, 0.42),
+           y = c(null, null, null - (emission - senke) * masstab, null - (emission - senke) * masstab)) +
+  annotate("text", x = x_achse[4] + 0.48, y = null - (emission - senke) * masstab / 2,
+           label = paste0("netto\n", kt_text(emission - senke)), hjust = 0, size = 8 * pt, fontface = "bold",
+           lineheight = 0.9) +
+  # Achsentitel und Abschnitte
+  annotate("text", x = x_achse + balken / 2, y = oberkante,
+           label = c("Klasse 2009", "Klasse 2018\nvor Revision", "Klasse 2018\nnach Revision", "CO2-Wirkung\nder Korrektur"),
+           size = 8 * pt, fontface = "bold", vjust = 0, lineheight = 0.9) +
+  scale_y_reverse() +
+  scale_x_continuous(limits = c(0.5, 4.75)) +
+  coord_cartesian(clip = "off") +
+  theme_bericht() +
+  theme(axis.text = element_blank(), panel.grid = element_blank()) +
+  labs(title = "Beim Wald wirkt die Revision am stärksten auf die CO2-Bilanz",
+       subtitle = paste0("Durch Revision 4 geänderte Übergänge AS09–AS18 (",
+                         zahl(anteil), " % der Punkte), ", kantone),
+       x = NULL, y = NULL,
+       caption = paste0("Breite: Achsen 1–3 Fläche (1 Punkt = 1 ha), Achse 4 CO2-Änderung in kt (+ = mehr Emission, − = mehr Senke)\n",
+                        "Übrige CC: ", paste(uebrige_cc, collapse = ", "), "\n",
+                        "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
+
+print(abb_alluvial)
+speichern(abb_alluvial, "co2_korrekturen_alluvial.png", hoehe = 13)
+```
