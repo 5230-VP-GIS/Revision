@@ -664,3 +664,203 @@ abb_alluvial <- ggplot() +
 print(abb_alluvial)
 speichern(abb_alluvial, "co2_korrekturen_alluvial.png", hoehe = 13)
 ```
+
+## Fläche und CO₂-Wirkung pro Übergang (geteilte Matrix)
+
+Die Differenzmatrix in 02_matrizen zeigt, wie viel Fläche die Revision pro Übergang verschiebt, die CO₂-Matrizen oben zeigen die Wirkung. Hier stehen beide in derselben Matrix: Jede Zelle ist diagonal geteilt, oben links die Fläche, unten rechts das CO₂. Gezeigt wird AS09 → AS18, die am stärksten betroffene Periode.
+
+Damit beide Hälften dieselbe Farbskala haben, werden beide als Anteil in % angegeben:
+
+- **Fläche:** Änderung in ha in % der Fläche aller Wechsel vor der Revision.
+- **CO₂:** Änderung in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben).
+
+Rot heisst «mehr» (Übergang häufiger bzw. mehr Emission), blau «weniger» (Übergang seltener bzw. mehr Senke). Weil die Einheit gleich ist, zeigt der Helligkeitsunterschied in einer Zelle direkt, ob eher die Fläche oder eher die Wirkung gross ist.
+
+```{r}
+periode_matrix <- "AS09 → AS18"
+
+# Fläche pro Übergang (1 Punkt = 1 ha), vor und nach Revision, dann Differenz
+flaeche_zellen <- wechsel |>
+  filter(periode == periode_matrix) |>
+  count(fassung, von, nach) |>
+  pivot_wider(names_from = fassung, values_from = n, values_fill = 0) |>
+  mutate(ha = revidiert - original) |>
+  select(von, nach, ha)
+
+# CO2-Differenz pro Übergang in kt (aus co2_differenz oben)
+co2_zellen_periode <- co2_differenz |>
+  filter(periode == periode_matrix) |>
+  select(von, nach, co2_kt)
+
+# Bezugsgrössen, beide vor der Revision
+wechsel_vor <- sum(wechsel$periode == periode_matrix & wechsel$fassung == "original")   # ha
+brutto_vor  <- bilanz$brutto_original[bilanz$periode == periode_matrix] / 1000           # t -> kt
+netto_proz  <- bilanz$diff_netto[bilanz$periode == periode_matrix]                       # % des bewegten CO2
+
+geteilt <- full_join(flaeche_zellen, co2_zellen_periode, by = c("von", "nach")) |>
+  replace_na(list(ha = 0, co2_kt = 0)) |>
+  mutate(flaeche_proz = 100 * ha / wechsel_vor,
+         co2_proz     = 100 * co2_kt / brutto_vor) |>
+  filter(abs(ha) >= 10 | abs(co2_proz) >= 0.1)   # kleine Änderungen bleiben weiss
+
+c(wechsel_vor = wechsel_vor, brutto_vor_kt = round(brutto_vor), uebergaenge = nrow(geteilt))
+```
+
+```{r}
+# ---- Achsen: alle 17 CC, gleiche Reihenfolge wie in den anderen Matrizen ----
+cc_reihe <- sort(unique(vorrat$cc))
+n_cc     <- length(cc_reihe)
+cc_name  <- c("12" = "Prod. Wald", "13" = "Unprod. Wald", "21" = "Ackerland",
+              "31" = "Dauergrünland", "32" = "Gebüsch", "33" = "Reben",
+              "34" = "Feldgehölze", "35" = "Obstgärten", "36" = "Stein. Grünland",
+              "37" = "Unprod. Grünland", "41" = "Gewässer", "42" = "Feuchtgebiet",
+              "51" = "Gebäude", "52" = "Kraut Siedl.", "53" = "Gebüsch Siedl.",
+              "54" = "Bäume Siedl.", "61" = "Übrige")
+
+# Zelle (x, y) = linke untere Ecke, eine Einheit pro CC
+geteilt <- geteilt |>
+  mutate(x = match(von, cc_reihe) - 1,
+         y = match(nach, cc_reihe) - 1)
+
+# ---- eine Farbskala für beide Hälften (ColorBrewer RdBu, 5 Stufen pro Seite) ----
+# Eingeteilt wird der auf eine Stelle gerundete Wert, wie er auch im Text steht.
+# So überschneiden sich die Stufen nicht (z. B. 0.5 bis 0.9, dann 1.0 bis 1.9).
+stufen  <- c("−2.0\nund weniger", "−1.9\nbis −1.0", "−0.9\nbis −0.5", "−0.4\nbis −0.2", "−0.1\nbis 0",
+             "0\nbis 0.1", "0.2\nbis 0.4", "0.5\nbis 0.9", "1.0\nbis 1.9", "2.0\nund mehr")
+farben_stufen <- c("#053061", "#2166AC", "#4393C3", "#92C5DE", "#D1E5F0",
+                   "#FDDBC7", "#F4A582", "#D6604D", "#B2182B", "#67001F")
+names(farben_stufen) <- stufen
+
+stufe_von <- function(wert) {
+  betrag <- abs(round(wert, 1))
+  nr     <- findInterval(betrag, c(0.2, 0.5, 1, 2)) + 1   # 1 bis 5, untere Grenze gehört dazu
+  # rote Seite für positive Werte, blaue Seite für negative
+  index  <- if_else(wert > 0, 5 + nr, 6 - nr)
+  factor(stufen[index], levels = stufen)
+}
+
+# ---- Dreiecke: oben links Fläche, unten rechts CO2 ----
+dreiecke <- bind_rows(
+  geteilt |> filter(ha != 0)     |> mutate(teil = "Fläche", wert = flaeche_proz),
+  geteilt |> filter(co2_kt != 0) |> mutate(teil = "CO2",    wert = co2_proz)
+) |>
+  mutate(id    = paste(teil, von, nach),
+         stufe = stufe_von(wert))
+
+# jedes Dreieck braucht drei Ecken (eine Zeile pro Ecke)
+ecken <- dreiecke |>
+  slice(rep(1:n(), each = 3)) |>
+  group_by(id) |>
+  mutate(ecke = 1:3) |>
+  ungroup() |>
+  mutate(px = if_else(teil == "Fläche", x + c(0, 0, 1)[ecke], x + c(0, 1, 1)[ecke]),
+         py = if_else(teil == "Fläche", y + c(0, 1, 1)[ecke], y + c(0, 0, 1)[ecke]))
+
+# ---- Hauptkategorien (erste Ziffer der CC) für Linien und Beschriftung ----
+hk_name <- c("1" = "Wald", "2" = "Acker", "3" = "Grünland", "4" = "Feuchtgeb.",
+             "5" = "Siedlung", "6" = "Übrige")
+hk <- data.frame(hk = cc_reihe %/% 10, i = 0:(n_cc - 1)) |>
+  group_by(hk) |>
+  summarise(von = min(i), bis = max(i) + 1) |>
+  mutate(name = hk_name[as.character(hk)])
+hk_linien <- hk$von[-1]   # Grenzen zwischen den Hauptkategorien
+
+# ---- vier Schlüsselzellen: Rahmen, Nummer und Text rechts ----
+proz   <- function(x) gsub("-", "−", sprintf("%+.1f %%", x))
+ha_txt <- function(x) paste0(format(abs(x), big.mark = "'", trim = TRUE), " ha")
+
+schluessel <- data.frame(nr = 1:4, von = c(12, 12, 21, 31), nach = c(31, 34, 31, 21)) |>
+  left_join(geteilt, by = c("von", "nach")) |>
+  mutate(text_y = n_cc - 1.2 - (nr - 1) * 3.4,
+         titel  = paste0(cc_name[as.character(von)], " nach\n", cc_name[as.character(nach)]),
+         werte  = paste0("Fläche ", proz(flaeche_proz), " (", ha_txt(ha), ")\n",
+                         "CO2 ", proz(co2_proz)))
+
+x_text <- n_cc + 1.6   # linker Rand der Beschriftung rechts
+```
+
+```{r}
+#| label: fig-geteilte-matrix
+#| fig-cap: "Fläche und CO₂-Wirkung der Revision pro Übergang, AS09 → AS18"
+#| fig-width: 6.3
+#| fig-height: 6.9
+#| warning: false
+
+kantone_txt <- paste(sort(unique(uebergaenge$kuerzel)), collapse = ", ")
+
+abb_geteilt <- ggplot() +
+  # Raster: alle Zellen weiss mit feinem Rand, Diagonale hellgrau
+  geom_tile(data = expand.grid(x = 0:(n_cc - 1), y = 0:(n_cc - 1)),
+            aes(x = x + 0.5, y = y + 0.5), fill = "white", colour = "grey90", linewidth = 0.2) +
+  geom_tile(data = data.frame(x = 0:(n_cc - 1)), aes(x = x + 0.5, y = x + 0.5),
+            fill = "#F4F4F4", colour = "grey90", linewidth = 0.2) +
+  # Dreiecke und weisse Trennlinie
+  geom_polygon(data = ecken, aes(x = px, y = py, group = id, fill = stufe)) +
+  geom_segment(data = geteilt, aes(x = x, y = y, xend = x + 1, yend = y + 1),
+               colour = "white", linewidth = 0.3) +
+  scale_fill_manual(values = farben_stufen, drop = FALSE,
+                    name = "Änderung in %  (blau = Übergang seltener bzw. mehr Senke, rot = häufiger bzw. mehr Emission)") +
+  # Linien zwischen den Hauptkategorien
+  annotate("segment", x = hk_linien, xend = hk_linien, y = 0, yend = n_cc, colour = "grey55", linewidth = 0.3) +
+  annotate("segment", y = hk_linien, yend = hk_linien, x = 0, xend = n_cc, colour = "grey55", linewidth = 0.3) +
+  # Hauptkategorien oben und rechts beschriften
+  annotate("segment", x = hk$von + 0.15, xend = hk$bis - 0.15, y = n_cc + 0.35, yend = n_cc + 0.35,
+           colour = "grey40", linewidth = 0.3) +
+  annotate("text", x = (hk$von + hk$bis) / 2, y = n_cc + 0.6, label = hk$name,
+           size = 6 * pt, colour = grautext, vjust = 0) +
+  annotate("segment", y = hk$von + 0.15, yend = hk$bis - 0.15, x = n_cc + 0.35, xend = n_cc + 0.35,
+           colour = "grey40", linewidth = 0.3) +
+  annotate("text", y = (hk$von + hk$bis) / 2, x = n_cc + 0.6, label = hk$name,
+           size = 6 * pt, colour = grautext, angle = 270, vjust = 0) +
+  # Schlüsselzellen: Rahmen und Nummer
+  geom_rect(data = schluessel, aes(xmin = x, xmax = x + 1, ymin = y, ymax = y + 1),
+            fill = NA, colour = "black", linewidth = 0.5) +
+  geom_point(data = schluessel, aes(x = x + 1.05, y = y + 1.05), shape = 21, size = 3.3,
+             fill = "black", colour = "white", stroke = 0.4) +
+  geom_text(data = schluessel, aes(x = x + 1.05, y = y + 1.05, label = nr),
+            colour = "white", size = 5.5 * pt, fontface = "bold") +
+  # Text zu den Schlüsselzellen rechts
+  geom_point(data = schluessel, aes(x = x_text, y = text_y), shape = 21, size = 3.3,
+             fill = "black", colour = "white", stroke = 0.4) +
+  geom_text(data = schluessel, aes(x = x_text, y = text_y, label = nr),
+            colour = "white", size = 5.5 * pt, fontface = "bold") +
+  geom_text(data = schluessel, aes(x = x_text + 0.6, y = text_y + 0.4, label = titel),
+            hjust = 0, vjust = 1, size = 7 * pt, fontface = "bold", lineheight = 0.9) +
+  geom_text(data = schluessel, aes(x = x_text + 0.6, y = text_y - 1.3, label = werte),
+            hjust = 0, vjust = 1, size = 7 * pt, colour = "grey20", lineheight = 0.9) +
+  # Lesebeispiel: geteilte Zelle mit Beschriftung
+  annotate("polygon", x = x_text + c(0, 0, 2.2), y = c(0, 2.2, 2.2), fill = "#D6604D") +
+  annotate("polygon", x = x_text + c(0, 2.2, 2.2), y = c(0, 0, 2.2), fill = "#4393C3") +
+  annotate("segment", x = x_text, y = 0, xend = x_text + 2.2, yend = 2.2, colour = "white", linewidth = 0.6) +
+  annotate("text", x = x_text + 0.1, y = 2.05, label = "Fläche", hjust = 0, vjust = 1,
+           size = 5.5 * pt, colour = "white", fontface = "bold") +
+  annotate("text", x = x_text + 2.1, y = 0.12, label = "CO2", hjust = 1, vjust = 0,
+           size = 5.5 * pt, colour = "white", fontface = "bold") +
+  # Achsen
+  scale_x_continuous(breaks = 1:n_cc - 0.5, labels = cc_name[as.character(cc_reihe)]) +
+  scale_y_continuous(breaks = 1:n_cc - 0.5, labels = cc_name[as.character(cc_reihe)]) +
+  coord_equal(xlim = c(0, n_cc + 7.5), ylim = c(0, n_cc + 1.2), expand = FALSE, clip = "off") +
+  guides(fill = guide_legend(nrow = 1, title.position = "top", label.position = "bottom")) +
+  theme_bericht() +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 7),
+        axis.text.y = element_text(size = 7),
+        axis.title  = element_text(size = 8),
+        legend.position  = "bottom",
+        legend.title     = element_text(size = 7),
+        legend.text      = element_text(size = 6, lineheight = 0.9),
+        legend.key.width = unit(1.25, "cm"),
+        legend.key.height = unit(0.3, "cm"),
+        legend.spacing.x = unit(0, "cm")) +
+  labs(title = "Die Revision ändert vor allem Acker und Grünland,\ndie CO2-Bilanz aber vor allem beim Wald",
+       subtitle = paste0("Differenz nach − vor Revision 4 pro Übergang AS09–AS18, ", kantone_txt, "\n",
+                         "netto ", proz(netto_proz), " des bewegten CO2"),
+       x = "von (Klasse 2009)", y = "nach (Klasse 2018)",
+       caption = paste0("Fläche in % aller Wechsel vor der Revision (", format(wechsel_vor, big.mark = "'"),
+                        " ha), CO2 in % des bewegten CO2 vor der Revision\n",
+                        "Weiss: Änderung < 10 ha und < 0.1 % CO2. Grau: Diagonale, kein Übergang\n",
+                        "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
+
+print(abb_geteilt)
+speichern(abb_geteilt, "co2_flaeche_geteilte_matrix.png", hoehe = 17.5)
+```
