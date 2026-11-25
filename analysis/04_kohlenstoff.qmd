@@ -412,7 +412,7 @@ ggsave(here("output", "figures", "co2_uebergaenge_cc_17_klassen.png"),
 
 ## Korrekturen und ihre CO₂-Wirkung (Alluvialdiagramm)
 
-Welche Korrekturen der Revision wirken wie stark, und wie viel bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten drei Achsen sind Klassen: Klasse 2009, Klasse 2018 vor und nach der Revision. Auf der vierten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung (kt), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
+Welche Korrekturen der Revision wirken wie stark, und wie viel bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten drei Achsen sind Klassen: Klasse 2009, Klasse 2018 vor und nach der Revision. Auf der vierten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung, angegeben in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
 
 Ab der Klasse 2018 vor Revision werden die Bänder pro Korrektur (Klasse 2018 vor → nach) zusammengefasst. Das ist mit unserer Methode exakt: Die Revision ändert die Klasse 2009 fast nie, also bleibt der Anfangsvorrat gleich und die Wirkung hängt nur vom Endvorrat ab, also von der Klasse 2018 vor und nach (beide mit den Vorräten 2018). Nach NIR-Methode (Bodenänderung über 20 Jahre verteilt, Vorräte aus verschiedenen Jahren) wäre auch die Klasse 2009 von Bedeutung.
 
@@ -602,11 +602,17 @@ for (i in 2:nrow(links)) {
   links$y[i] <- max(links$y[i], links$y[i - 1] + 0.035 * n_punkte)
 }
 
-kt_text <- function(x) gsub("-", "−", sprintf("%+.0f kt", x))
+# CO2 wie in der Bilanz oben in % des bewegten CO2 (brutto, vor Revision) angeben
+brutto_09_18 <- bilanz$brutto_original[bilanz$periode == "AS09 → AS18"] / 1000   # t -> kt
+proz_text    <- function(kt) gsub("-", "−", sprintf("%+.1f %%", 100 * kt / brutto_09_18))
 unten_4 <- (emission + senke) * masstab
 
-ticks <- pretty(c(-senke, emission))
-ticks <- ticks[ticks > -senke & ticks < emission & ticks != 0]
+# Skala in % des bewegten CO2, alle 2 %
+ticks_proz <- seq(-20, 20, by = 2)
+ticks      <- ticks_proz * brutto_09_18 / 100                     # in kt, für die Lage
+behalten   <- ticks > -senke & ticks < emission & ticks != 0
+ticks_proz <- ticks_proz[behalten]
+ticks      <- ticks[behalten]
 
 anteil   <- 100 * n_punkte / sum(uebergaenge$periode == "AS09 → AS18")
 kantone  <- paste(sort(unique(uebergaenge$kuerzel)), collapse = ", ")
@@ -632,7 +638,7 @@ abb_alluvial <- ggplot() +
   annotate("segment", x = x_achse[4] + balken, xend = x_achse[4] + balken + 0.03,
            y = null - ticks * masstab, yend = null - ticks * masstab, linewidth = 0.3) +
   annotate("text", x = x_achse[4] + balken + 0.05, y = null - ticks * masstab,
-           label = gsub("-", "−", sprintf("%+d", ticks)), hjust = 0, size = 7 * pt, color = grautext) +
+           label = gsub("-", "−", sprintf("%+d %%", ticks_proz)), hjust = 0, size = 7 * pt, color = grautext) +
   # Klassennamen
   geom_text(data = links, aes(x = x - 0.03, y = y, label = klasse), hjust = 1, size = 8 * pt) +
   geom_label(data = gross, aes(x = x + balken + 0.02, y = (oben + unten) / 2, label = klasse),
@@ -642,7 +648,7 @@ abb_alluvial <- ggplot() +
   annotate("path", x = x_achse[4] + c(0.42, 0.45, 0.45, 0.42),
            y = c(null, null, null - (emission - senke) * masstab, null - (emission - senke) * masstab)) +
   annotate("text", x = x_achse[4] + 0.48, y = null - (emission - senke) * masstab / 2,
-           label = paste0("netto\n", kt_text(emission - senke)), hjust = 0, size = 8 * pt, fontface = "bold",
+           label = paste0("netto\n", proz_text(emission - senke)), hjust = 0, size = 8 * pt, fontface = "bold",
            lineheight = 0.9) +
   # Achsentitel und Abschnitte
   annotate("text", x = x_achse + balken / 2, y = oberkante,
@@ -657,8 +663,8 @@ abb_alluvial <- ggplot() +
        subtitle = paste0("Durch Revision 4 geänderte Übergänge AS09–AS18 (",
                          zahl(anteil), " % der Punkte), ", kantone),
        x = NULL, y = NULL,
-       caption = paste0("Breite: Achsen 1–3 Fläche (1 Punkt = 1 ha), Achse 4 CO2-Änderung in kt (+ = mehr Emission, − = mehr Senke)\n",
-                        "Übrige CC: ", paste(uebrige_cc, collapse = ", "), "\n",
+       caption = paste0("Breite: Achsen 1–3 Fläche (1 Punkt = 1 ha), Achse 4 CO2-Änderung in % des bewegten CO2 vor der Revision\n",
+                        "(+ = mehr Emission, − = mehr Senke). Übrige CC: ", paste(uebrige_cc, collapse = ", "), "\n",
                         "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
 
 print(abb_alluvial)
@@ -795,7 +801,8 @@ abb_geteilt <- ggplot() +
   geom_tile(data = data.frame(x = 0:(n_cc - 1)), aes(x = x + 0.5, y = x + 0.5),
             fill = "#F4F4F4", colour = "grey90", linewidth = 0.2) +
   # Dreiecke und weisse Trennlinie
-  geom_polygon(data = ecken, aes(x = px, y = py, group = id, fill = stufe)) +
+  geom_polygon(data = ecken, aes(x = px, y = py, group = id, fill = stufe),
+               show.legend = TRUE) +   # auch Stufen ohne Zelle in der Legende zeigen
   geom_segment(data = geteilt, aes(x = x, y = y, xend = x + 1, yend = y + 1),
                colour = "white", linewidth = 0.3) +
   scale_fill_manual(values = farben_stufen, drop = FALSE,
@@ -849,7 +856,7 @@ abb_geteilt <- ggplot() +
         legend.position  = "bottom",
         legend.title     = element_text(size = 7),
         legend.text      = element_text(size = 6, lineheight = 0.9),
-        legend.key.width = unit(1.25, "cm"),
+        legend.key.width = unit(1.1, "cm"),
         legend.key.height = unit(0.3, "cm"),
         legend.spacing.x = unit(0, "cm")) +
   labs(title = "Die Revision ändert vor allem Acker und Grünland,\ndie CO2-Bilanz aber vor allem beim Wald",
