@@ -198,12 +198,9 @@ akzent   <- "#2FA096"   # Türkis, Hervorhebung
 grautext <- "#5A5A5A"   # Untertitel, Quelle
 grau     <- "#BDBDBD"   # alles, was nicht zur Aussage gehört
 
-# Ersteller und Datum für die Fusszeile
-ersteller <- "M. Schiefermüller"
-datum     <- format(Sys.Date(), "%d.%m.%Y")
-
+# Fusszeile: nur die Datenquelle (ohne Name und Datum)
 fusszeile <- function(daten) {
-  paste0("Daten: ", daten, "\nDarstellung: ", ersteller, ", ", datum)
+  paste0("Daten: ", daten)
 }
 
 # Schriftgrösse für Text in der Grafik: 9 pt (ggplot rechnet in mm)
