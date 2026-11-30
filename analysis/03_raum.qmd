@@ -465,9 +465,9 @@ Ergebnis:
 
 ## Räumliche Muster: Kantone und Landschaft
 
-Für die Karte ist das Gebiet in Sechsecke von 5 km Durchmesser eingeteilt (rund 2'000 Punkte pro Sechseck). Kleinere Sechsecke hätten zu wenige Wechsel für einen verlässlichen Anteil. Die Sechsecke werden bewusst nicht an den Kantonsgrenzen zerschnitten, damit die Karte die Kantone nicht schon vorgibt. Links ist der Anteil der Punkte dargestellt, deren CC 2018 durch die Revision korrigiert wurde, rechts der Anteil der Wechsel, deren Übergang geändert wurde. Sechsecke mit weniger als 50 Punkten bzw. Wechseln sind grau, weil der Anteil dort zu stark vom Zufall abhängt.
+Für die Karte ist das Gebiet in Sechsecke eingeteilt, deren gegenüberliegende Seiten 5 km auseinanderliegen (`cellsize` in `st_make_grid`). Das ergibt rund 22 km² und rund 2'000 Punkte pro Sechseck. Kleinere Sechsecke hätten zu wenige Wechsel für einen verlässlichen Anteil. Die Sechsecke werden bewusst nicht an den Kantonsgrenzen zerschnitten, damit die Karte die Kantone nicht schon vorgibt. Links ist der Anteil der Punkte dargestellt, deren CC 2018 durch die Revision korrigiert wurde, rechts der Anteil der Wechsel, deren Übergang geändert wurde. Sechsecke mit weniger als 50 Punkten bzw. Wechseln sind grau, weil der Anteil dort zu stark vom Zufall abhängt.
 
-Die zwei Karten zeigen zwei verschiedene Masse und haben darum zwei Farbschemen, damit man sie nicht verwechselt: links Braun–Weiss–Türkis, rechts Blau–Weiss–Rot. Jede der 5 Klassen enthält 20 % der Sechsecke, so ist jede Farbe etwa gleich oft vertreten. Der Durchschnitt des Gebiets liegt bei beiden Karten in der mittleren Klasse, sie ist weiss und in der Legende mit «Ø» beschriftet. Eine stufenlose Farbskala wurde verworfen, weil sich Werte darauf schlecht ablesen lassen.
+Die zwei Karten zeigen zwei verschiedene Masse und haben darum je einen eigenen Farbton, damit man sie nicht verwechselt: links Blau (ColorBrewer Blues), rechts Türkis.Hell steht für einen tiefen, dunkel für einen hohen Anteil. Jede der 4 Klassen enthält rund 25 % der Sechsecke, so ist jede Farbe etwa gleich oft vertreten.
 
 ```{r}
 #| label: fig-karte-hex
@@ -518,9 +518,8 @@ kantone_label <- kantone |>
 
 bb <- st_bbox(gebiet_flaeche)
 
-# ---- 3. Eine Karte zeichnen: 5 Quantilklassen, Klasse mit dem Durchschnitt = weiss ----
+# ---- 3. Eine Karte zeichnen: 4 Quantilklassen, ein Farbton von hell (tief) bis dunkel (hoch) ----
 karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_massstab) {
-  mitte <- 100 * mean(hex_daten$geaendert)                       # Durchschnitt des Gebiets
 
   pro_hex <- hex_daten |>
     group_by(hex_id) |>
@@ -529,15 +528,15 @@ karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_mass
               .groups = "drop") |>
     filter(anzahl >= 50)                                         # zu wenig = bleibt grau
 
-  # Klassengrenzen: je 20 % der Sechsecke pro Klasse
-  grenzen <- quantile(pro_hex$anteil, c(0.2, 0.4, 0.6, 0.8))
-  g <- zahl(grenzen)
-  namen <- c(paste("<", g[1]), paste(g[1], "–", g[2]),
-             paste0(g[2], " – ", g[3], "\n(Ø ", zahl(mitte), ")"),
-             paste(g[3], "–", g[4]), paste(">", g[4]))
+  # Klassengrenzen: je 25 % der Sechsecke pro Klasse, auf eine Nachkommastelle gerundet
+  grenzen <- round(quantile(pro_hex$anteil, c(0.25, 0.5, 0.75)), 1)
+  g_bis <- zahl(grenzen)          # Obergrenze einer Klasse
+  g_ab  <- zahl(grenzen + 0.1)    # Untergrenze der nächsten Klasse, so überschneiden sich die Klassen nicht
+  namen <- c(paste("≤", g_bis[1]), paste0(g_ab[1], "–", g_bis[2]),   # ohne Leerzeichen, damit alle Felder gleich breit sind
+             paste0(g_ab[2], "–", g_bis[3]), paste("≥", g_ab[3]))
 
   pro_hex <- pro_hex |>
-    mutate(klasse = cut(anteil, c(-Inf, grenzen, Inf), labels = namen))
+    mutate(klasse = cut(round(anteil, 1), c(-Inf, grenzen, Inf), labels = namen))   # gerundet wie in der Legende
 
   karte <- hexagone |>
     inner_join(pro_hex, by = "hex_id") |>
@@ -555,7 +554,7 @@ karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_mass
     coord_sf(crs = st_crs(2056), datum = NA) +
     # Legende: Titel mit Grösse und Einheit oben, 5 Klassen und «zu wenig Daten» darunter
     guides(fill = guide_legend(nrow = 1, label.position = "bottom", title.position = "top", title.hjust = 0.5,
-                               keywidth = unit(0.95, "cm"), keyheight = unit(0.3, "cm"))) +
+                               keywidth = unit(1.1, "cm"), keyheight = unit(0.3, "cm"))) +
     theme_bericht() +
     theme(axis.text = element_blank(), axis.title = element_blank(), panel.grid = element_blank(),
           legend.position = "bottom", legend.text = element_text(size = 7.5),
@@ -569,11 +568,11 @@ karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_mass
   abb
 }
 
-# ---- 4. Beide Karten nebeneinander, zwei Farbschemen ----
+# ---- 4. Beide Karten nebeneinander, je ein Farbton ----
 karte_cc <- karte_zeichnen(cc_hex, "Korrigierte Punkte 2018", "Anteil korrigierter Punkte pro Sechseck [%]", "< 50\nPunkte",
-                           c("#A6611A", "#DFC27D", "#F7F7F7", "#80CDC1", "#018571"), TRUE)   # Braun–Türkis
+                           c("#EFF3FF", "#BDD7E7", "#6BAED6", "#2171B5"), TRUE)   # ColorBrewer Blues, 4 Stufen
 karte_ue <- karte_zeichnen(wechsel_hex, "Geänderte Übergänge AS09 → AS18", "Anteil geänderter Wechsel pro Sechseck [%]", "< 50\nWechs.",
-                           c("#0571B0", "#92C5DE", "#F7F7F7", "#F4A582", "#CA0020"), TRUE)   # Blau–Rot
+                           c("#E6F4F2", "#97CBC4", akzent, "#00635C"), TRUE)   # Türkis um die Akzentfarbe, Helligkeit in gleichen Schritten
 
 # Abstand zwischen den Karten, damit die zwei Legenden klar getrennt sind; jede Karte mit Massstab und Nordpfeil
 # Einheit und «zu wenig Daten» stehen in den Legenden, kein Untertitel (Titel reicht);
@@ -592,8 +591,8 @@ speichern(abb_karte, "revision_karte_hex.png", hoehe = 8.8)
 
 Ergebnis:
 
-- **Links (Korrekturen):** Hohe Anteile liegen vor allem im Luzerner Mittelland, in Basel und in Teilen von Baselland. Tief ist es im Aargau, im Jura und im hügeligen Süden von Luzern. Auch innerhalb eines Kantons gibt es grosse Unterschiede: Luzern ist im Norden türkis und im Süden braun.
-- **Rechts (Übergänge):** Hier ist der Aargau fast durchgehend blau und hebt sich klar von seinen Nachbarn ab. In den übrigen Kantonen wechseln rote und blaue Flecken, ohne dass ein Kanton als Ganzes auffällt.
+- **Links (Korrekturen):** Hohe Anteile liegen vor allem im Luzerner Mittelland, in Basel und in Teilen von Baselland. Tief ist es im Aargau, im Jura und im hügeligen Süden von Luzern. Auch innerhalb eines Kantons gibt es grosse Unterschiede: Luzern ist im Norden dunkel und im Süden hell.
+- **Rechts (Übergänge):** Hier ist der Aargau fast durchgehend hell und hebt sich klar von seinen Nachbarn ab. In den übrigen Kantonen wechseln helle und dunkle Flecken, ohne dass ein Kanton als Ganzes auffällt.
 
 **Aussage zu den räumlichen Mustern**
 
