@@ -156,6 +156,73 @@ bilanz |>
 
 In allen Perioden sind die Übergänge netto eine Emission, vor und nach der Revision. Die Revision ändert also nicht die Richtung der Bilanz, nur die Grösse der Emission.
 
+## Empfindlichkeit: Anpassung des Bodens über 20 Jahre
+
+Im NIR ändert sich der Bodenvorrat nach einem Wechsel nicht sofort, sondern gleichmässig über 20 Jahre. Unsere Berechnung bucht die ganze Bodenänderung in der Periode des Wechsels. Wie stark hängt das Ergebnis davon ab? Dafür wird die Bodenänderung nur zum Teil gezählt:
+
+- **voll (1):** wie oben, ganze Bodenänderung in der Periode
+- **anteilig:** Die Wechsel verteilen sich über die Periode, im Mittel liegt ein Wechsel in der Mitte. Bis zum Ende der Periode ist der Boden also im Mittel erst eine halbe Periodenlänge von 20 Jahren angepasst: 6 / 20 = 0.3 bei rund 12 Jahren (AS85 → AS97, AS97 → AS09), 4.5 / 20 = 0.225 bei rund 9 Jahren (AS09 → AS18). Der Rest der Bodenänderung fällt erst in späteren Jahren an.
+- **ohne Boden (0):** nur Biomasse, Totholz und Streu, als Extremfall
+
+Biomasse, Totholz und Streu werden immer ganz gezählt.
+
+```{r}
+#| tbl-cap: "Empfindlichkeit: Netto-Bilanz und Änderung durch die Revision bei unterschiedlichem Anteil der Bodenänderung"
+
+# Vorräte nach Bestandteil: oberirdisch (Biomasse, Totholz, Streu) und Mineralboden getrennt
+vorrat_teile <- read.csv(here("data", "lookup", "kohlenstoff_6-4.csv")) |>
+  mutate(periode = case_when(
+           periode == "1985-1997" ~ "AS85 → AS97",
+           periode == "1997-2009" ~ "AS97 → AS09",
+           periode == "2009-2018" ~ "AS09 → AS18"),
+         c_oben = c_biomasse + c_totholz + c_streu) |>
+  select(periode, cc, nfi_region, hoehenzone, c_oben, c_boden = c_mineralboden)
+
+# Gleicher Join wie oben, aber mit den Bestandteilen statt dem Total
+teile <- wechsel |>
+  mutate(periode = as.character(periode)) |>    # Periode ist oben ein Faktor, hier wie in vorrat_teile Text
+  select(periode, fassung, von, nach, region_von, zone_von, region_nach, zone_nach) |>
+  left_join(vorrat_teile, by = c("periode", "von" = "cc",
+                                 "region_von" = "nfi_region", "zone_von" = "hoehenzone")) |>
+  rename(oben_von = c_oben, boden_von = c_boden) |>
+  left_join(vorrat_teile, by = c("periode", "nach" = "cc",
+                                 "region_nach" = "nfi_region", "zone_nach" = "hoehenzone")) |>
+  rename(oben_nach = c_oben, boden_nach = c_boden)
+
+# Anteil der Bodenänderung pro Periode für die Variante «anteilig» (halbe Periodenlänge / 20 Jahre)
+anteil_periode <- c("AS85 → AS97" = 6 / 20, "AS97 → AS09" = 6 / 20, "AS09 → AS18" = 4.5 / 20)
+
+# Bilanz für eine Variante berechnen; anteil = Anteil der Bodenänderung (pro Zeile)
+bilanz_variante <- function(daten, anteil, name) {
+  daten |>
+    mutate(co2 = -((oben_nach - oben_von) + anteil * (boden_nach - boden_von)) * 44 / 12) |>
+    group_by(periode, fassung) |>
+    summarise(netto = sum(co2), brutto = sum(abs(co2)), .groups = "drop") |>
+    pivot_wider(names_from = fassung, values_from = c(netto, brutto)) |>
+    mutate(variante    = name,
+           diff_netto  = 100 * (netto_revidiert - netto_original) / brutto_original)
+}
+
+empfindlichkeit <- bind_rows(
+  bilanz_variante(teile, 1, "voll"),
+  bilanz_variante(teile, anteil_periode[teile$periode], "anteilig"),
+  bilanz_variante(teile, 0, "ohne Boden")
+) |>
+  mutate(periode  = factor(periode, levels = c("AS85 → AS97", "AS97 → AS09", "AS09 → AS18")),
+         variante = factor(variante, levels = c("voll", "anteilig", "ohne Boden"))) |>
+  arrange(periode, variante)
+
+empfindlichkeit |>
+  mutate(netto_original = netto_original / 1000,      # in kt CO2
+         netto_revidiert = netto_revidiert / 1000) |>
+  select(periode, variante, netto_original, netto_revidiert, diff_netto) |>
+  kable(digits = c(0, 0, 0, 0, 1),
+        col.names = c("Periode", "Bodenänderung", "Netto vor Revision [kt CO2]",
+                      "Netto nach Revision [kt CO2]", "Änderung der Bilanz [% des bewegten CO2]"))
+```
+
+Die Richtung der Änderung durch die Revision bleibt in allen Varianten gleich: In den beiden älteren Perioden verringert sie die Emission, in AS09 → AS18 erhöht sie sie. Die Grösse ändert sich um bis zu gut einen Prozentpunkt, in AS09 → AS18 von +1.7 % (voll) auf +2.4 % (anteilig) bzw. +2.9 % (ohne Boden). Die einfache Methode unterschätzt die Wirkung der Revision dort also eher. Die Netto-Bilanz selbst hängt dagegen stark vom Boden ab: In AS09 → AS18 liegt sie mit anteiligem Boden vor der Revision nahe null, ohne Boden ist sie eine Senke. Die Aussage «netto eine Emission» gilt also nur für die einfache Methode.
+
 ## Bilanz pro Übergangsart
 
 Welche Übergangsarten verschieben die Bilanz? Die Änderung jeder Übergangsart (revidiert − original) wird in Prozent des bewegten CO₂ (brutto, Original) der Periode angegeben. So haben alle Übergangsarten dieselbe Bezugsgrösse, und kleine Übergangsarten wirken nicht übertrieben gross. Die Balken einer Periode ergeben zusammen (mit den nicht gezeigten Übergangsarten) die Spalte «Änderung der Bilanz» der Tabelle oben.
@@ -188,7 +255,7 @@ pro_art_top <- pro_art |>
 
 ```{r}
 #| label: fig-kohlenstoff
-#| fig-cap: "Änderung der CO₂-Bilanz durch die Revision pro Übergangsart und Periode"
+#| fig-cap: "Änderung der CO₂-Bilanz durch die Revision pro Übergangsart (IPCC-Hauptkategorie vor und nach dem Wechsel) und Periode, 8 Übergangsarten mit der grössten Änderung"
 #| fig-width: 6.3
 #| fig-height: 4.3
 
@@ -269,8 +336,8 @@ abb_co2_art <- ggplot(co2_abb, aes(x = diff, y = art, fill = periode)) +
         legend.key.size = unit(0.35, "cm"),
         plot.subtitle = element_text(margin = margin(b = 16))) +   # Platz für «weniger/mehr Emission»
   labs(title = "In der jüngsten Periode erhöht die Revision die Emission,\nvor allem durch Wald → Grünland",
-       subtitle = paste0("Änderung der Netto-Bilanz durch die Revision [% des bewegten CO2], 8 grösste Übergangsarten\n",
-                         "Zunahmen und Abnahmen gleichen sich zu einem grossen Teil aus"),
+       subtitle = paste0("Änderung der Netto-Bilanz durch die Revision [% des bewegten CO2]\n",
+                         "8 Übergangsarten zwischen IPCC-Hauptkategorien mit der grössten Änderung"),
        x = NULL, y = NULL,
        caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); Kohlenstoffvorräte NIR 2026, Tab. 6-4"))
 
