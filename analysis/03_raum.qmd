@@ -302,7 +302,7 @@ abb_gebiet <- ggplot() +
         plot.caption = element_text(hjust = 0.5)) +   # schmale Karte: Texte mittig
   labs(title = "Sechs Kantone der Nordwestschweiz\nbilden das Untersuchungsgebiet",
        subtitle = "Kantone mit Arealstatistik vor und nach Revision 4",
-       caption = fusszeile("swissBOUNDARIES3D (swisstopo); Arealstatistik (BFS)"))
+       caption = fusszeile("swissBOUNDARIES3D (©swisstopo); Arealstatistik (BFS)"))
 
 print(abb_gebiet)
 speichern(abb_gebiet, "untersuchungsgebiet.png", hoehe = 8, breite = 10)   # einfache Karte: 10 cm reichen
@@ -392,7 +392,7 @@ abb_gruppen <- ggplot(gruppen_abb, aes(x = gruppe, y = anteil, fill = farbe)) +
   labs(title = "Steile Hänge werden selten korrigiert, die Bauzone oft,\naber in der Bauzone ändern sich die wenigsten Übergänge",
        subtitle = "Anteile in %; gestrichelte Linie: Durchschnitt des Untersuchungsgebiets",
        x = NULL, y = NULL,
-       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo); Bauzonen (ARE)"))
+       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (©swisstopo); Bauzonen (ARE)"))
 
 print(abb_gruppen)
 speichern(abb_gruppen, "revision_gruppen.png", hoehe = 12)
@@ -569,7 +569,7 @@ karte_zeichnen <- function(hex_daten, titel, legende, zu_wenig, farben, mit_mass
 }
 
 # ---- 4. Beide Karten nebeneinander, je ein Farbton ----
-karte_cc <- karte_zeichnen(cc_hex, "Korrigierte Punkte 2018", "Anteil korrigierter Punkte pro Sechseck [%]", "< 50\nPunkte",
+karte_cc <- karte_zeichnen(cc_hex, "Korrigierte Punkte AS18", "Anteil korrigierter Punkte pro Sechseck [%]", "< 50\nPunkte",
                            c("#EFF3FF", "#BDD7E7", "#6BAED6", "#2171B5"), TRUE)   # ColorBrewer Blues, 4 Stufen
 karte_ue <- karte_zeichnen(wechsel_hex, "Geänderte Übergänge AS09 → AS18", "Anteil geänderter Wechsel pro Sechseck [%]", "< 50\nWechs.",
                            c("#E6F4F2", "#97CBC4", akzent, "#00635C"), TRUE)   # Türkis um die Akzentfarbe, Helligkeit in gleichen Schritten
@@ -581,7 +581,7 @@ abb_karte <- karte_cc + plot_spacer() + karte_ue +
   plot_layout(widths = c(1, 0.12, 1)) +
   plot_annotation(
     title    = "Viele Korrekturen im Luzerner Mittelland, wenige geänderte Übergänge im Aargau",
-    caption  = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); swissBOUNDARIES3D (swisstopo)"),
+    caption  = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); swissBOUNDARIES3D (©swisstopo)"),
     theme    = theme_bericht() +
       theme(plot.title = element_text(margin = margin(b = 14))))   # Abstand, weil Untertitel fehlt
 
@@ -723,9 +723,9 @@ abb_neigung <- ggplot(felder) +
         legend.box.margin = margin(0, 60, 0, 0),                           # Legende ebenfalls mittig
         plot.margin = margin(5, 5, 5, 5)) +   # kein einseitiger Rand: Titel und Legende stehen mittig
   labs(title = "Am häufigsten wird im Flachland Acker ↔ Grünland korrigiert,\nin der Bauzone meist innerhalb der Siedlung",
-       subtitle = "Korrekturen 2018 (CC vor ≠ nach Revision)\nFläche eines Felds = Anzahl Korrekturen",
+       subtitle = "Korrekturen in AS18 (CC vor ≠ nach Revision)\nFläche eines Felds = Anzahl Korrekturen",
        x = "Hangneigung (Breite = Anzahl Korrekturen; Zahl = Anteil korrigierter Punkte)", y = NULL,
-       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (swisstopo); Bauzonen (ARE)"))
+       caption = fusszeile("Arealstatistik vor und nach Revision 4 (BFS); DHM25 (©swisstopo); Bauzonen (ARE)"))
 
 print(abb_neigung)
 speichern(abb_neigung, "revision_korrektur_neigung.png", hoehe = 11)

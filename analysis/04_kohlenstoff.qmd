@@ -484,7 +484,7 @@ ggsave(here("output", "figures", "co2_uebergaenge_cc_17_klassen.png"),
 
 ## Geänderte Übergänge und ihre CO₂-Wirkung (Alluvialdiagramm)
 
-Wie verändert die Revision die Übergänge, und wie viel CO₂-Wirkung bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten beiden Achsen zeigen den Übergang vor und nach der Revision als Übergangsart (IPCC-Hauptkategorie 2009 nach 2018), «kein Wechsel» ist eine eigene Klasse. Auf der dritten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung, angegeben in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
+Wie verändert die Revision die Übergänge, und wie viel CO₂-Wirkung bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten beiden Achsen zeigen den Übergang vor und nach der Revision als Übergangsart (IPCC-Hauptkategorie AS09 nach AS18), «kein Wechsel» ist eine eigene Klasse. Auf der dritten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung, angegeben in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
 
 Ob ein Wechsel dazukommt oder wegfällt, zeigen die Bänder selbst (von oder nach «kein Wechsel»). Der Farbton hebt darum nur die drei Gruppen hervor, um die es geht: grün die Bänder, an denen Wald beteiligt ist, ocker die Wechsel zwischen Ackerland und Grünland, violett jene mit Siedlung. Alle anderen Bänder sind grau. Die Helligkeit zeigt die CO₂-Wirkung pro ha, also wie stark sich ein Band zwischen Achse 2 und 3 auffächert: hell unter 50 t CO₂ pro ha, mittel 50 bis 199 t, dunkel ab 200 t.
 
@@ -731,7 +731,7 @@ abb_baender <- ggplot() +
              label.padding = unit(0.08, "lines")) +
   # Achsentitel
   annotate("text", x = x_achse + balken / 2, y = oberkante,
-           label = c("Übergang 2009–2018\nvor der Revision", "Übergang 2009–2018\nnach der Revision",
+           label = c("Übergang AS09–AS18\nvor der Revision", "Übergang AS09–AS18\nnach der Revision",
                      "Änderung der Bilanz\ndurch die Revision"),
            size = 8 * pt, fontface = "bold", vjust = 0, lineheight = 0.9) +
   scale_y_reverse(expand = expansion(mult = c(0.01, 0.05))) +   # unten kaum Rand, oben Platz für die Achsentitel
@@ -764,7 +764,7 @@ abb_legende <- ggplot() +
                                     margin = margin(t = 8)),
         plot.caption.position = "plot") +
   labs(caption = paste0("Breite: Achsen 1–2 Fläche (1 Punkt = 1 ha), Achse 3 Änderung in % des bewegten CO2 vor der Revision.\n",
-                        "Übergangsart = IPCC-Hauptkategorie 2009 nach 2018. Farbe: Gruppe und Wirkung pro ha,\n",
+                        "Übergangsart = IPCC-Hauptkategorie AS09 nach AS18. Farbe: Gruppe und Wirkung pro ha,\n",
                         "je dunkler, desto stärker fächert ein Band zwischen Achse 2 und 3 auf.\n",
                         "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
 
@@ -896,10 +896,10 @@ x_text <- n_cc + 1.6   # linker Rand der Beschriftung rechts
 breite_klassen <- unit(rep(1, n_cc), "grobwidth",
                        data = lapply(cc_name, grid::textGrob, gp = grid::gpar(fontsize = 7)))
 laengste_klasse <- max(breite_klassen)
-achsentitel_x <- grid::textGrob("von (Klasse 2009)",
+achsentitel_x <- grid::textGrob("von (Klasse AS09)",
                                 y = unit(0, "npc") - laengste_klasse - unit(9, "pt"),
                                 vjust = 1, gp = grid::gpar(fontsize = 8, col = "grey20"))
-achsentitel_y <- grid::textGrob("nach (Klasse 2018)", rot = 90,
+achsentitel_y <- grid::textGrob("nach (Klasse AS18)", rot = 90,
                                 x = unit(0, "npc") - laengste_klasse - unit(9, "pt"),
                                 vjust = 0, gp = grid::gpar(fontsize = 8, col = "grey20"))
 ```
@@ -985,7 +985,7 @@ abb_geteilt <- ggplot() +
   labs(title = "Die Revision ändert vor allem Acker und Grünland,\ndie CO2-Bilanz aber vor allem beim Wald",
        subtitle = paste0("Differenz nach − vor Revision 4 pro Übergang AS09–AS18, ", kantone_txt, "\n",
                          "netto ", proz(netto_proz), " des bewegten CO2"),
-       x = "von (Klasse 2009)", y = "nach (Klasse 2018)",
+       x = "von (Klasse AS09)", y = "nach (Klasse AS18)",
        caption = paste0("Fläche in % aller Wechsel vor der Revision (", format(wechsel_vor, big.mark = "'"),
                         " ha), CO2 in % des bewegten CO2 vor der Revision\n",
                         "Weiss: Änderung < 10 ha und < 0.1 % CO2. Grau: Diagonale, kein Übergang\n",

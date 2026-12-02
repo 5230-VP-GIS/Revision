@@ -193,7 +193,7 @@ plotdaten <- unterschiede |>
   mutate(
     erhebung = factor(substr(attribut, 3, 4),
                       levels = c("85", "97", "09", "18"),
-                      labels = c("1979/85", "1992/97", "2004/09", "2013/18")),
+                      labels = c("AS85", "AS97", "AS09", "AS18")),
     stufe = factor(sub(".*_", "", attribut),
                    levels = c("72", "27", "17"),
                    labels = c("72 Grundkategorien", "27 Klassen", "17 Klassen"))
@@ -208,8 +208,8 @@ abb_revidiert <- ggplot(plotdaten, aes(x = erhebung, y = anzahl, fill = stufe)) 
   scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
   theme_minimal() +
   theme(panel.grid.major.x = element_blank(), legend.position = "top") +
-  labs(title = "Anzahl revidierter Punkte nach Erhebung und NOAS04-Stufe",
-       x = "Erhebung der Arealstatistik", y = "Anzahl revidierter Punkte",
+  labs(title = "Anzahl korrigierter Punkte nach Erhebung und NOAS04-Stufe",
+       x = "Erhebung der Arealstatistik", y = "Anzahl korrigierter Punkte",
        fill = NULL)
 
 print(abb_revidiert)
@@ -234,7 +234,7 @@ plotdaten_erstmals <- erstmals |>
   count(nr, stufe, name = "anzahl") |>
   complete(nr = 1:4, stufe = c("72", "27", "17"), fill = list(anzahl = 0)) |>
   mutate(erhebung = factor(nr, levels = 1:4,
-                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")),
+                           labels = c("AS85", "AS97", "AS09", "AS18")),
          stufe    = factor(stufe, levels = c("72", "27", "17"),
                            labels = c("72 Grundkategorien", "27 Klassen", "17 Klassen")))
 
@@ -247,9 +247,9 @@ abb_erstmals <- ggplot(plotdaten_erstmals, aes(x = erhebung, y = anzahl, fill = 
   scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
   theme_minimal() +
   theme(panel.grid.major.x = element_blank(), legend.position = "top") +
-  labs(title = "Neu revidierte Punkte nach Erhebung und NOAS04-Stufe",
+  labs(title = "Erstmals korrigierte Punkte nach Erhebung und NOAS04-Stufe",
        subtitle = "Jeder Punkt wird nur in der ersten Erhebung gezählt, in der er abweicht",
-       x = "Erhebung der Arealstatistik", y = "Anzahl neu revidierter Punkte",
+       x = "Erhebung der Arealstatistik", y = "Anzahl erstmals korrigierter Punkte",
        fill = NULL)
 
 print(abb_erstmals)
@@ -266,7 +266,7 @@ karte <- daten_b |>
   select(RELI) |>
   left_join(erstmals |> filter(stufe == "72") |> select(RELI, nr), by = "RELI") |>
   mutate(erhebung = factor(nr, levels = 1:4,
-                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")))
+                           labels = c("AS85", "AS97", "AS09", "AS18")))
 
 ggplot() +
   geom_sf(data = filter(karte, is.na(erhebung)), color = "grey85", size = 0.3) +
@@ -312,7 +312,7 @@ anteile <- status |>
 karte_hex <- raster |>
   inner_join(anteile, by = "zelle") |>
   mutate(erhebung = factor(nr, levels = 1:4,
-                           labels = c("1979/85", "1992/97", "2004/09", "2013/18")))
+                           labels = c("AS85", "AS97", "AS09", "AS18")))
 
 # Obergrenze der Farbskala: 95 %-Quantil der Zellen mit Revisionen
 obergrenze <- quantile(anteile$anteil[anteile$anteil > 0], 0.95)
@@ -326,7 +326,7 @@ abb_hex <- ggplot(karte_hex) +
                       labels = scales::label_percent(accuracy = 1),
                       name = "Anteil") +
   theme_void() +
-  labs(title = "Anteil neu revidierter Punkte pro Hexagon",
+  labs(title = "Anteil erstmals korrigierter Punkte pro Sechseck",
        subtitle = paste0(zellgroesse, " m Kantenabstand, Zellen mit mind. ",
                          min_punkte, " Punkten; dunkelste Farbe = ",
                          scales::percent(obergrenze, accuracy = 1), " und mehr"),
