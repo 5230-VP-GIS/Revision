@@ -803,8 +803,8 @@ geteilt <- geteilt |>
 # ---- eine Farbskala für beide Hälften (ColorBrewer RdBu, 5 Stufen pro Seite) ----
 # Eingeteilt wird der auf eine Stelle gerundete Wert, wie er auch im Text steht.
 # So überschneiden sich die Stufen nicht (z. B. 0.5 bis 0.9, dann 1.0 bis 1.9).
-stufen  <- c("−2.0\nund weniger", "−1.9\nbis −1.0", "−0.9\nbis −0.5", "−0.4\nbis −0.2", "−0.1\nbis 0",
-             "0\nbis 0.1", "0.2\nbis 0.4", "0.5\nbis 0.9", "1.0\nbis 1.9", "2.0\nund mehr")
+stufen  <- c("−2.0 und weniger", "−1.9 bis −1.0", "−0.9 bis −0.5", "−0.4 bis −0.2", "−0.1 bis 0",
+             "0 bis 0.1", "0.2 bis 0.4", "0.5 bis 0.9", "1.0 bis 1.9", "2.0 und mehr")
 farben_stufen <- c("#053061", "#2166AC", "#4393C3", "#92C5DE", "#D1E5F0",
                    "#FDDBC7", "#F4A582", "#D6604D", "#B2182B", "#67001F")
 names(farben_stufen) <- stufen
@@ -855,6 +855,21 @@ schluessel <- data.frame(nr = 1:4, von = c(12, 12, 21, 31), nach = c(31, 34, 31,
                          "CO2 ", proz(co2_proz)))
 
 x_text <- n_cc + 1.6   # linker Rand der Beschriftung rechts
+
+# ---- Achsentitel mittig unter bzw. neben der Matrix (nicht über die ganze Grafikbreite) ----
+# Die normalen Achsentitel stehen in der Mitte des ganzen Panels, das rechts auch die
+# Beschriftung enthält. Darum werden die Titel als eigene Textelemente gesetzt.
+# Abstand zur Matrix = Länge der längsten Klassenbeschriftung (7 pt) + 9 pt Luft.
+# Breite jeder Klassenbeschriftung, davon die grösste (wird erst beim Zeichnen ausgerechnet)
+breite_klassen <- unit(rep(1, n_cc), "grobwidth",
+                       data = lapply(cc_name, grid::textGrob, gp = grid::gpar(fontsize = 7)))
+laengste_klasse <- max(breite_klassen)
+achsentitel_x <- grid::textGrob("von (Klasse 2009)",
+                                y = unit(0, "npc") - laengste_klasse - unit(9, "pt"),
+                                vjust = 1, gp = grid::gpar(fontsize = 8, col = "grey20"))
+achsentitel_y <- grid::textGrob("nach (Klasse 2018)", rot = 90,
+                                x = unit(0, "npc") - laengste_klasse - unit(9, "pt"),
+                                vjust = 0, gp = grid::gpar(fontsize = 8, col = "grey20"))
 ```
 
 ```{r}
@@ -907,14 +922,17 @@ abb_geteilt <- ggplot() +
             hjust = 0, vjust = 1, size = 7 * pt, fontface = "bold", lineheight = 0.9) +
   geom_text(data = schluessel, aes(x = x_text + 0.6, y = text_y - 1.3, label = werte),
             hjust = 0, vjust = 1, size = 7 * pt, colour = "grey20", lineheight = 0.9) +
-  # Lesebeispiel: geteilte Zelle mit Beschriftung
-  annotate("polygon", x = x_text + c(0, 0, 2.2), y = c(0, 2.2, 2.2), fill = "#D6604D") +
-  annotate("polygon", x = x_text + c(0, 2.2, 2.2), y = c(0, 0, 2.2), fill = "#4393C3") +
-  annotate("segment", x = x_text, y = 0, xend = x_text + 2.2, yend = 2.2, colour = "white", linewidth = 0.6) +
+  # Lesebeispiel: geteilte Zelle ohne Füllung, nur Umriss und Beschriftung
+  annotate("rect", xmin = x_text, xmax = x_text + 2.2, ymin = 0, ymax = 2.2,
+           fill = NA, colour = "grey40", linewidth = 0.4) +
+  annotate("segment", x = x_text, y = 0, xend = x_text + 2.2, yend = 2.2, colour = "grey40", linewidth = 0.4) +
   annotate("text", x = x_text + 0.1, y = 2.05, label = "Fläche", hjust = 0, vjust = 1,
-           size = 5.5 * pt, colour = "white", fontface = "bold") +
+           size = 5.5 * pt, colour = "grey20", fontface = "bold") +
   annotate("text", x = x_text + 2.1, y = 0.12, label = "CO2", hjust = 1, vjust = 0,
-           size = 5.5 * pt, colour = "white", fontface = "bold") +
+           size = 5.5 * pt, colour = "grey20", fontface = "bold") +
+  # Achsentitel mittig zur Matrix (Spalten bzw. Zeilen 0 bis n_cc)
+  annotation_custom(achsentitel_x, xmin = 0, xmax = n_cc, ymin = 0, ymax = 0) +
+  annotation_custom(achsentitel_y, xmin = 0, xmax = 0, ymin = 0, ymax = n_cc) +
   # Achsen
   scale_x_continuous(breaks = 1:n_cc - 0.5, labels = cc_name[as.character(cc_reihe)]) +
   scale_y_continuous(breaks = 1:n_cc - 0.5, labels = cc_name[as.character(cc_reihe)]) +
@@ -924,13 +942,14 @@ abb_geteilt <- ggplot() +
   theme(panel.grid = element_blank(),
         axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = 7),
         axis.text.y = element_text(size = 7),
-        axis.title  = element_text(size = 8),
+        axis.title  = element_text(size = 8, colour = NA),   # unsichtbar, hält nur den Platz frei (Titel siehe oben)
         legend.position  = "bottom",
-        legend.title     = element_text(size = 7),
-        legend.text      = element_text(size = 6, lineheight = 0.9),
-        legend.key.width = unit(1.1, "cm"),
+        legend.location  = "plot",     # Legende über die ganze Grafikbreite zentrieren, nicht nur unter der Matrix
+        legend.title     = element_text(size = 7, hjust = 0.5),
+        legend.text      = element_text(size = 6),
+        legend.key.width = unit(1.55, "cm"),   # 10 Stufen füllen so die ganze Breite, Beschriftung auf einer Zeile
         legend.key.height = unit(0.3, "cm"),
-        legend.spacing.x = unit(0, "cm")) +
+        legend.key.spacing.x = unit(0, "cm")) +
   labs(title = "Die Revision ändert vor allem Acker und Grünland,\ndie CO2-Bilanz aber vor allem beim Wald",
        subtitle = paste0("Differenz nach − vor Revision 4 pro Übergang AS09–AS18, ", kantone_txt, "\n",
                          "netto ", proz(netto_proz), " des bewegten CO2"),
