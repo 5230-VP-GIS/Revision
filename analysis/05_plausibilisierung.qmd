@@ -77,6 +77,15 @@ anteile_gebiet |>
         col.names = c("Erhebung", "Gebiet [%]", "BFS [%]", "Differenz [%-Punkte]"))
 ```
 
+```{r}
+# Tabelle für den Bericht (Anhang)
+plaus_bfs <- anteile_gebiet |>
+  left_join(bfs, by = "erhebung") |>
+  transmute(erhebung, gebiet = round(anteil, 1), bfs = anteil_bfs)
+write.csv(plaus_bfs, here("output", "tables", "plausibilisierung_bfs.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
+```
+
 Ergebnis:
 
 - **Gleicher Verlauf:** Wie beim BFS steigt der Anteil revidierter Punkte von der ältesten zur jüngsten Erhebung (1.6 % → 4.4 %, BFS 1.3 % → 3.2 %).
@@ -127,6 +136,17 @@ gebiet |>
   kable(digits = 1,
         col.names = c("CC", "Anteil 2018 Gebiet [%]", "Anteil 2018 NIR [%]",
                       "Veränderung Gebiet 1985–2018 [%]", "Veränderung NIR 1990–2018 [%]"))
+```
+
+```{r}
+# Tabelle für den Bericht (Anhang)
+plaus_nir <- gebiet |>
+  left_join(nir, by = "cc") |>
+  transmute(cc,
+            anteil_gebiet = round(anteil_gebiet, 1), anteil_nir = round(anteil_nir, 1),
+            veraenderung_gebiet = round(veraenderung_gebiet, 1), veraenderung_nir = round(veraenderung_nir, 1))
+write.csv(plaus_nir, here("output", "tables", "plausibilisierung_nir.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
 ```
 
 
