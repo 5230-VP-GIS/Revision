@@ -219,6 +219,14 @@ empfindlichkeit |>
   kable(digits = c(0, 0, 0, 0, 1),
         col.names = c("Periode", "Bodenänderung", "Netto vor Revision [kt CO2]",
                       "Netto nach Revision [kt CO2]", "Änderung der Bilanz [% des bewegten CO2]"))
+
+# Tabelle für den Bericht (Anhang): nur relative Werte, in % des bewegten CO2
+tabelle_boden <- empfindlichkeit |>
+  mutate(netto_vor = round(100 * netto_original / brutto_original, 1),
+         aenderung = round(diff_netto, 1)) |>
+  select(periode, variante, netto_vor, aenderung)
+write.csv(tabelle_boden, here("output", "tables", "empfindlichkeit_boden.csv"),
+          row.names = FALSE, fileEncoding = "UTF-8")
 ```
 
 Die Richtung der Änderung durch die Revision bleibt in allen Varianten gleich: In den beiden älteren Perioden verringert sie die Emission, in AS09 → AS18 erhöht sie sie. Die Grösse ändert sich um bis zu gut einen Prozentpunkt, in AS09 → AS18 von +1.7 % (voll) auf +2.4 % (anteilig) bzw. +2.9 % (ohne Boden). Die einfache Methode unterschätzt die Wirkung der Revision dort also eher. Die Netto-Bilanz selbst hängt dagegen stark vom Boden ab: In AS09 → AS18 liegt sie mit anteiligem Boden vor der Revision nahe null, ohne Boden ist sie eine Senke. Die Aussage «netto eine Emission» gilt also nur für die einfache Methode.
