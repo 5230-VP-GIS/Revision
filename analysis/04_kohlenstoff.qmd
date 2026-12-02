@@ -303,8 +303,8 @@ theme_bericht <- function() {
 }
 
 # als PNG speichern (16 cm breit), Kopie für den Bericht in bilder/Revision
-speichern <- function(abb, datei, hoehe) {
-  ggsave(here("output", "figures", datei), abb, width = 16, height = hoehe,
+speichern <- function(abb, datei, hoehe, breite = 16) {
+  ggsave(here("output", "figures", datei), abb, width = breite, height = hoehe,
          units = "cm", dpi = 300, bg = "white")
 }
 
@@ -482,11 +482,11 @@ ggsave(here("output", "figures", "co2_uebergaenge_cc_17_klassen.png"),
        seite_co2, width = 17.5, height = 22, units = "cm", dpi = 300, bg = "white")
 ```
 
-## Korrekturen und ihre CO₂-Wirkung (Alluvialdiagramm)
+## Geänderte Übergänge und ihre CO₂-Wirkung (Alluvialdiagramm)
 
-Welche Korrekturen der Revision wirken wie stark, und wie viel bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten drei Achsen sind Klassen: Klasse 2009, Klasse 2018 vor und nach der Revision. Auf der vierten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung, angegeben in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
+Wie verändert die Revision die Übergänge, und wie viel CO₂-Wirkung bleibt netto übrig? Gezeigt werden nur die Punkte, deren Übergang AS09 → AS18 die Revision ändert (Spalte `geaendert` aus 01b_cc). Die ersten beiden Achsen zeigen den Übergang vor und nach der Revision als Übergangsart (IPCC-Hauptkategorie 2009 nach 2018), «kein Wechsel» ist eine eigene Klasse. Auf der dritten Achse wechselt die Breite der Bänder von Fläche (ha) zu CO₂-Wirkung, angegeben in % des bewegten CO₂ vor der Revision (wie in der Bilanz oben), Emission über, Senke unter 0. Der Unterschied zwischen beiden Seiten ist das Netto.
 
-Ab der Klasse 2018 vor Revision werden die Bänder pro Korrektur (Klasse 2018 vor → nach) zusammengefasst. Das ist mit unserer Methode exakt: Die Revision ändert die Klasse 2009 fast nie, also bleibt der Anfangsvorrat gleich und die Wirkung hängt nur vom Endvorrat ab, also von der Klasse 2018 vor und nach (beide mit den Vorräten 2018). Nach NIR-Methode (Bodenänderung über 20 Jahre verteilt, Vorräte aus verschiedenen Jahren) wäre auch die Klasse 2009 von Bedeutung.
+Ob ein Wechsel dazukommt oder wegfällt, zeigen die Bänder selbst (von oder nach «kein Wechsel»). Der Farbton hebt darum nur die drei Gruppen hervor, um die es geht: grün die Bänder, an denen Wald beteiligt ist, ocker die Wechsel zwischen Ackerland und Grünland, violett jene mit Siedlung. Alle anderen Bänder sind grau. Die Helligkeit zeigt die CO₂-Wirkung pro ha, also wie stark sich ein Band zwischen Achse 2 und 3 auffächert: hell unter 50 t CO₂ pro ha, mittel 50 bis 199 t, dunkel ab 200 t.
 
 ```{r}
 # Nur AS09 → AS18 und nur Punkte, deren Übergang die Revision ändert
@@ -500,128 +500,146 @@ co2_punkt <- wechsel |>
   select(RELI, fassung, co2) |>
   pivot_wider(names_from = fassung, values_from = co2, values_fill = 0)
 
+# Übergangsart = IPCC-Hauptkategorie (erste Ziffer der CC) 2009 nach 2018
+hk_kurz <- c("1" = "Wald", "2" = "Ackerland", "3" = "Grünland", "4" = "Feuchtgebiet",
+             "5" = "Siedlung", "6" = "Übrige")
+uebergangsart <- function(von, nach, hat_wechsel) {
+  if_else(hat_wechsel,
+          paste(hk_kurz[as.character(von %/% 10)], "nach", hk_kurz[as.character(nach %/% 10)]),
+          "kein Wechsel")
+}
+
+# Diese Übergangsarten werden einzeln gezeigt (von oben nach unten), alle anderen als «übrige Wechsel».
+# Auswahl: grösste Fläche oder grösste CO2-Wirkung (siehe Kontrolle unten)
+arten <- c("Wald nach Grünland", "Wald nach Siedlung", "Grünland nach Wald",
+           "Ackerland nach Grünland", "Grünland nach Ackerland", "Grünland nach Grünland",
+           "Grünland nach Siedlung", "Siedlung nach Siedlung", "übrige Wechsel", "kein Wechsel")
+
+art_zeigen <- function(art) if_else(art %in% arten, art, "übrige Wechsel")
+
 allu <- geaendert_09_18 |>
-  select(RELI, cc09 = von_r, cc18_vor = nach_o, cc18_nach = nach_r) |>
+  transmute(RELI,
+            art_vor  = uebergangsart(von_o, nach_o, wechsel_o),
+            art_nach = uebergangsart(von_r, nach_r, wechsel_r)) |>
   left_join(co2_punkt, by = "RELI") |>
   replace_na(list(original = 0, revidiert = 0)) |>
-  mutate(wirkung = revidiert - original)   # t CO2 pro Punkt, + = mehr Emission durch die Revision
+  mutate(wirkung = revidiert - original,     # t CO2 pro Punkt, + = mehr Emission durch die Revision
+         a_vor   = art_zeigen(art_vor),
+         a_nach  = art_zeigen(art_nach))
 
-# Kontrolle: Netto in kt (muss gleich sein wie die Differenz in der Tabelle oben)
+# Kontrolle 1: Netto in kt (muss gleich sein wie die Differenz in der Tabelle oben)
 sum(allu$wirkung) / 1000
+
+# Kontrolle 2: welche Übergangsarten wie viel Fläche und CO2 betreffen (vor- und nachher zusammen)
+bind_rows(transmute(allu, art = art_vor, wirkung), transmute(allu, art = art_nach, wirkung)) |>
+  filter(art != "kein Wechsel") |>
+  group_by(art) |>
+  summarise(punkte = n(), co2_betrag_kt = sum(abs(wirkung)) / 1000) |>
+  arrange(desc(co2_betrag_kt)) |>
+  head(12) |>
+  kable(digits = 1, col.names = c("Übergangsart", "Punkte", "|CO₂| (kt)"))
 ```
 
 ```{r}
-# Klassen auf den Achsen, von oben nach unten (die übrigen CC werden zusammengefasst)
-klassen <- c("12" = "Wald", "34" = "Feldgehölz", "32" = "Gebüsch", "31" = "Dauergrünland",
-             "21" = "Ackerland", "42" = "Feuchtgebiet", "54" = "Bäume Siedlung",
-             "52" = "Kraut Siedlung", "51" = "Gebäude")
-reihenfolge <- c(klassen, "übrige CC")
-uebrige_cc  <- setdiff(sort(unique(vorrat$cc)), as.numeric(names(klassen)))
+# ---- Bänder: eines pro Kombination Übergangsart vor und nach der Revision ----
+fluesse <- allu |>
+  group_by(a_vor, a_nach) |>
+  summarise(n = n(), kt = sum(wirkung) / 1000, .groups = "drop") |>
+  mutate(pro_ha = 1000 * kt / n)              # t CO2 pro ha (1 Punkt = 1 ha)
 
-klasse_name <- function(cc) {
-  ifelse(as.character(cc) %in% names(klassen), klassen[as.character(cc)], "übrige CC")
-}
+# Wirkung pro ha der grössten Bänder (für den Text im Bericht)
+fluesse |>
+  arrange(desc(abs(kt))) |>
+  head(6) |>
+  kable(digits = 0, col.names = c("vor Revision", "nach Revision", "Punkte", "kt CO₂", "t CO₂ pro ha"))
 
-# Sortierschlüssel: zuerst nach Klasse auf der Achse, innerhalb «übrige CC» nach Code
-rang <- function(cc) match(klasse_name(cc), reihenfolge) * 100 + cc
+# ---- Farbe: Farbton = Gruppe, Helligkeit = Wirkung pro ha ----
+# Gruppe: Wald (vor oder nach der Revision beteiligt), sonst Ackerland/Grünland, sonst Siedlung, sonst übrige
+gruppen     <- c("Wald", "Ackerland und Grünland", "Siedlung", "übrige")
+acker_gruen <- c("Ackerland nach Grünland", "Grünland nach Ackerland")
 
-# Hervorgehobene Korrekturen (Klasse 2018 vor → nach), alle anderen grau
-# gleiche Farbe = gleiches Thema, dunkel/hell = Hin- und Rückrichtung
-hervorheben <- data.frame(
-  cc18_vor  = c(12, 12, 21, 31, 51, 52),
-  cc18_nach = c(31, 34, 31, 21, 52, 51),
-  farbe     = c("#1B7837", "#7FBF7B", "#B8860B", "#F1D38A", "#762A83", "#C2A5CF")
-)
+# Wirkung pro ha (Betrag, auf ganze t gerundet) in drei Stufen: so stark fächert ein Band auf
+stufen_ha <- c("unter 50", "50 bis 199", "200 und mehr")
 
-allu <- allu |>
-  mutate(k09       = klasse_name(cc09),
-         k18_vor   = klasse_name(cc18_vor),
-         k18_nach  = klasse_name(cc18_nach))
-```
+# je Gruppe drei Helligkeiten (hell, mittel, dunkel), übrige immer grau
+farbe_tabelle <- data.frame(
+  gruppe = rep(gruppen[1:3], each = 3),
+  stufe  = rep(stufen_ha, times = 3),
+  farbe  = c("#A6DBA0", "#5AAE61", "#1B7837",     # Wald
+             "#F0D89C", "#D8A93C", "#94680A",     # Ackerland und Grünland
+             "#D2BCE0", "#9970AB", "#5E1F6E"))    # Siedlung
 
-```{r}
-# ---- Lage der Bänder ----
-# y zählt von oben nach unten in ha (1 Punkt = 1 ha)
+fluesse <- fluesse |>
+  mutate(gruppe = case_when(grepl("Wald", a_vor) | grepl("Wald", a_nach)         ~ "Wald",
+                            a_vor %in% acker_gruen | a_nach %in% acker_gruen      ~ "Ackerland und Grünland",
+                            grepl("Siedlung", a_vor) | grepl("Siedlung", a_nach)  ~ "Siedlung",
+                            TRUE                                                  ~ "übrige"),
+         stufe  = stufen_ha[findInterval(abs(round(pro_ha)), c(50, 200)) + 1]) |>
+  left_join(farbe_tabelle, by = c("gruppe", "stufe")) |>
+  mutate(farbe = coalesce(farbe, "#C8C8C8"),   # übrige: grau
+         # Zeichenreihenfolge: grau zuerst, dann hell vor dunkel
+         ordnung = if_else(gruppe == "übrige", 0, match(stufe, stufen_ha)))
+
+# ---- Lage auf den Achsen (y zählt von oben nach unten in ha) ----
 n_punkte <- nrow(allu)
-luecke   <- 0.015 * n_punkte    # Abstand zwischen zwei Klassen
-balken   <- 0.04                # Breite der Klassenbalken (x-Einheiten)
-x_achse  <- 1:4
+luecke   <- 0.035 * n_punkte    # Abstand zwischen zwei Übergangsarten (so viel, dass die Namen Platz haben)
+balken   <- 0.035               # Breite der Achsenbalken (x-Einheiten)
+x_achse  <- 1:3
 
-# Oberkante und Unterkante jeder Klasse auf einer Achse
-klassen_lage <- function(klasse) {
-  data.frame(klasse = klasse) |>
-    count(klasse) |>
-    mutate(klasse = factor(klasse, levels = reihenfolge)) |>
-    arrange(klasse) |>
+# Ober- und Unterkante jeder Übergangsart auf einer Achse
+art_lage <- function(art) {
+  data.frame(art = art) |>
+    count(art) |>
+    mutate(art = factor(art, levels = arten)) |>
+    arrange(art) |>
     mutate(oben  = cumsum(lag(n, default = 0)) + (row_number() - 1) * luecke,
            unten = oben + n,
-           klasse = as.character(klasse))
+           art   = as.character(art))
 }
-lage_1 <- klassen_lage(allu$k09)
-lage_2 <- klassen_lage(allu$k18_vor)
-lage_3 <- klassen_lage(allu$k18_nach)
+lage_vor  <- art_lage(allu$a_vor)
+lage_nach <- art_lage(allu$a_nach)
 
-# Abschnitt 1 (Klasse 2009 → Klasse 2018 vor): ein Band pro Klasse 2009 und Korrektur
-abschnitt_1 <- allu |>
-  count(k09, k18_vor, cc18_vor, cc18_nach) |>
-  left_join(hervorheben, by = c("cc18_vor", "cc18_nach"))
-
-# an Achse 1 innerhalb der Klasse nach Ziel sortiert stapeln
-abschnitt_1 <- abschnitt_1 |>
-  arrange(match(k09, reihenfolge), rang(cc18_vor), rang(cc18_nach)) |>
-  left_join(select(lage_1, k09 = klasse, oben_1 = oben), by = "k09") |>
-  group_by(k09) |>
+# Achse 1: innerhalb der Übergangsart nach Ziel gestapelt
+fluesse <- fluesse |>
+  arrange(match(a_vor, arten), match(a_nach, arten)) |>
+  left_join(select(lage_vor, a_vor = art, oben_1 = oben), by = "a_vor") |>
+  group_by(a_vor) |>
   mutate(y1 = oben_1 + cumsum(n) - n) |>
   ungroup()
 
-# an Achse 2 nach Korrektur stapeln, damit jede Korrektur ein zusammenhängendes Bündel ist
-abschnitt_1 <- abschnitt_1 |>
-  arrange(rang(cc18_vor), rang(cc18_nach), match(k09, reihenfolge)) |>
-  left_join(select(lage_2, k18_vor = klasse, oben_2 = oben), by = "k18_vor") |>
-  group_by(k18_vor) |>
+# Achse 2: innerhalb der Übergangsart nach Herkunft gestapelt
+fluesse <- fluesse |>
+  arrange(match(a_nach, arten), match(a_vor, arten)) |>
+  left_join(select(lage_nach, a_nach = art, oben_2 = oben), by = "a_nach") |>
+  group_by(a_nach) |>
   mutate(y2 = oben_2 + cumsum(n) - n) |>
   ungroup()
 
-# Abschnitte 2 und 3: ein Band pro Korrektur (Bündel)
-buendel <- allu |>
-  group_by(cc18_vor, cc18_nach, k18_vor, k18_nach) |>
-  summarise(n = n(), kt = sum(wirkung) / 1000, .groups = "drop") |>
-  left_join(hervorheben, by = c("cc18_vor", "cc18_nach"))
-
-# Start an Achse 2 = oberstes Band des Bündels aus Abschnitt 1
-start_2 <- abschnitt_1 |>
-  group_by(cc18_vor, cc18_nach) |>
-  summarise(y2 = min(y2), .groups = "drop")
-buendel <- left_join(buendel, start_2, by = c("cc18_vor", "cc18_nach"))
-
-# an Achse 3 innerhalb der Klasse nach Herkunft sortiert stapeln
-buendel <- buendel |>
-  arrange(rang(cc18_nach), rang(cc18_vor)) |>
-  left_join(select(lage_3, k18_nach = klasse, oben_3 = oben), by = "k18_nach") |>
-  group_by(k18_nach) |>
-  mutate(y3 = oben_3 + cumsum(n) - n) |>
-  ungroup()
-
-# Achse 4: Breite = |kt|, auf dieselbe Gesamthöhe skaliert wie die Fläche
-emission <- sum(buendel$kt[buendel$kt > 0])
-senke    <- -sum(buendel$kt[buendel$kt < 0])
+# Achse 3: Breite = |kt|, auf dieselbe Gesamthöhe skaliert wie die Fläche.
+# Emission oben, Senke unten, je in derselben Reihenfolge wie an Achse 2 (weniger Kreuzungen)
+emission <- sum(fluesse$kt[fluesse$kt > 0])
+senke    <- -sum(fluesse$kt[fluesse$kt < 0])
 masstab  <- n_punkte / (emission + senke)   # ha Höhe pro kt
 null     <- emission * masstab              # Lage der Nulllinie
 
-buendel <- buendel |>
-  mutate(h4 = abs(kt) * masstab) |>
-  mutate(seite = if_else(kt > 0, "Emission", "Senke")) |>
-  arrange(y3) |>                            # gleiche Reihenfolge wie an Achse 3
+fluesse <- fluesse |>
+  mutate(h3    = abs(kt) * masstab,
+         seite = if_else(kt > 0, "Emission", "Senke")) |>
+  arrange(y2) |>
   group_by(seite) |>
-  mutate(y4 = if_else(seite == "Emission", cumsum(h4) - h4, null + cumsum(h4) - h4)) |>
+  mutate(y3 = if_else(seite == "Emission", cumsum(h3) - h3, null + cumsum(h3) - h3)) |>
   ungroup()
+
+# Kontrolle: Emission und Senke in % des bewegten CO2
+brutto_09_18 <- bilanz$brutto_original[bilanz$periode == "AS09 → AS18"] / 1000   # t -> kt
+round(100 * c(emission = emission, senke = -senke, netto = emission - senke) / brutto_09_18, 1)
 ```
 
 ```{r}
 # ---- Bänder als Polygone ----
 # S-förmiges Band von (x0, oben0, Höhe h0) nach (x1, oben1, Höhe h1)
 band <- function(x0, x1, oben0, h0, oben1, h1) {
-  t <- seq(0, 1, length.out = 30)
+  t <- seq(0, 1, length.out = 40)
   s <- 3 * t^2 - 2 * t^3                    # flach am Anfang und am Ende
   x     <- x0 + (x1 - x0) * t
   oben  <- oben0 + (oben1 - oben0) * s
@@ -630,117 +648,131 @@ band <- function(x0, x1, oben0, h0, oben1, h1) {
 }
 
 baender <- list()
-
-for (i in 1:nrow(abschnitt_1)) {
-  r <- abschnitt_1[i, ]
-  b <- band(x_achse[1] + balken, x_achse[2], r$y1, r$n, r$y2, r$n)
-  b$id <- paste("a", i); b$farbe <- r$farbe
-  baender[[length(baender) + 1]] <- b
-}
-
-for (i in 1:nrow(buendel)) {
-  r <- buendel[i, ]
-  b2 <- band(x_achse[2] + balken, x_achse[3], r$y2, r$n, r$y3, r$n)    # Korrektur
-  b3 <- band(x_achse[3] + balken, x_achse[4], r$y3, r$n, r$y4, r$h4)   # ha → kt
-  b2$id <- paste("b", i); b3$id <- paste("c", i)
-  b2$farbe <- r$farbe;    b3$farbe <- r$farbe
+for (i in 1:nrow(fluesse)) {
+  r  <- fluesse[i, ]
+  b1 <- band(x_achse[1] + balken, x_achse[2], r$y1, r$n, r$y2, r$n)    # vor → nach (Fläche)
+  b2 <- band(x_achse[2] + balken, x_achse[3], r$y2, r$n, r$y3, r$h3)   # Fläche → CO2
+  b1$id <- paste("a", i); b2$id <- paste("b", i)
+  b1$farbe <- r$farbe;  b2$farbe <- r$farbe
+  b1$ordnung <- r$ordnung; b2$ordnung <- r$ordnung
+  baender[[length(baender) + 1]] <- b1
   baender[[length(baender) + 1]] <- b2
-  baender[[length(baender) + 1]] <- b3
 }
 
-baender <- bind_rows(baender)
+# grau zuerst zeichnen, dann hell vor dunkel
+baender <- bind_rows(baender) |>
+  arrange(ordnung) |>
+  mutate(id = factor(id, levels = unique(id)))
 ```
 
 ```{r}
 #| label: fig-alluvial
-#| fig-cap: "Korrekturen der Revision und ihre CO₂-Wirkung, AS09 → AS18"
-#| fig-width: 6.3
-#| fig-height: 5.1
+#| fig-cap: "Geänderte Übergänge und ihre CO₂-Wirkung, AS09 → AS18"
+#| fig-width: 6.9
+#| fig-height: 6.9
 #| warning: false
 
-# Beschriftungen
-alle_lagen <- bind_rows(mutate(lage_1, x = x_achse[1]),
-                        mutate(lage_2, x = x_achse[2]),
-                        mutate(lage_3, x = x_achse[3]))
-# Achse 3: nur grosse Klassen beschriften. Achse 2 braucht keine Namen,
-# die Klassen liegen dort etwa auf gleicher Höhe wie auf Achse 1.
-gross <- filter(alle_lagen, x == x_achse[3], n >= 0.025 * n_punkte)
-
-# Achse 1: Beschriftung in der Mitte der Klasse, kleine Klassen so weit verschieben,
-# dass sich die Namen nicht überlappen
-links <- filter(alle_lagen, x == 1) |>
-  mutate(y = (oben + unten) / 2)
-for (i in 2:nrow(links)) {
-  links$y[i] <- max(links$y[i], links$y[i - 1] + 0.035 * n_punkte)
+# ---- Beschriftungen der Übergangsarten ----
+# Mitte jeder Übergangsart; kleine Arten so weit verschieben, dass sich die Namen nicht überlappen
+beschriftung <- function(lage) {
+  lage <- mutate(lage, y = (oben + unten) / 2)
+  for (i in 2:nrow(lage)) {
+    lage$y[i] <- max(lage$y[i], lage$y[i - 1] + 0.045 * n_punkte)
+  }
+  lage
 }
+links <- beschriftung(lage_vor)
+mitte <- beschriftung(lage_nach)
 
-# CO2 wie in der Bilanz oben in % des bewegten CO2 (brutto, vor Revision) angeben
-brutto_09_18 <- bilanz$brutto_original[bilanz$periode == "AS09 → AS18"] / 1000   # t -> kt
-proz_text    <- function(kt) gsub("-", "−", sprintf("%+.1f %%", 100 * kt / brutto_09_18))
-unten_4 <- (emission + senke) * masstab
-
-# Skala in % des bewegten CO2, alle 2 %
+# Skala rechts an Achse 3 in % des bewegten CO2, alle 2 %
+proz_text  <- function(kt) gsub("-", "−", sprintf("%+.1f %%", 100 * kt / brutto_09_18))
+unten_3    <- (emission + senke) * masstab
 ticks_proz <- seq(-20, 20, by = 2)
 ticks      <- ticks_proz * brutto_09_18 / 100                     # in kt, für die Lage
 behalten   <- ticks > -senke & ticks < emission & ticks != 0
 ticks_proz <- ticks_proz[behalten]
 ticks      <- ticks[behalten]
 
-anteil   <- 100 * n_punkte / sum(uebergaenge$periode == "AS09 → AS18")
-kantone  <- paste(sort(unique(uebergaenge$kuerzel)), collapse = ", ")
-oberkante <- -0.05 * n_punkte    # Höhe der Achsentitel
+anteil    <- 100 * n_punkte / sum(uebergaenge$periode == "AS09 → AS18")
+kantone   <- paste(sort(unique(uebergaenge$kuerzel)), collapse = ", ")
+oberkante <- -0.04 * n_punkte    # Höhe der Achsentitel
+x_skala   <- x_achse[3] + balken  # rechter Rand von Achse 3
 
-abb_alluvial <- ggplot() +
-  # Bänder: zuerst grau, dann farbig darüber
-  geom_polygon(data = filter(baender, is.na(farbe)), aes(x, y, group = id),
-               fill = grau, alpha = 0.5) +
-  geom_polygon(data = filter(baender, !is.na(farbe)), aes(x, y, group = id, fill = farbe),
-               alpha = 0.85) +
+abb_baender <- ggplot() +
+  # Bänder mit fertig berechneter Farbe (Farbton = Gruppe, Helligkeit = Wirkung pro ha)
+  geom_polygon(data = baender, aes(x, y, group = id, fill = farbe)) +
   scale_fill_identity() +
-  # Klassenbalken und Achse 4
-  geom_rect(data = alle_lagen, aes(xmin = x, xmax = x + balken, ymin = oben, ymax = unten),
-            fill = "grey25") +
-  annotate("rect", xmin = x_achse[4], xmax = x_achse[4] + balken, ymin = 0, ymax = unten_4,
-           fill = "grey25") +
-  annotate("segment", x = x_achse[4] - 0.06, xend = x_achse[4] + balken + 0.06,
-           y = null, yend = null, linewidth = 0.6) +
-  # Skala rechts an der Achse 4
-  annotate("text", x = x_achse[4] + balken + 0.08, y = null, label = "0", hjust = 0,
-           size = 8 * pt, fontface = "bold") +
-  annotate("segment", x = x_achse[4] + balken, xend = x_achse[4] + balken + 0.03,
+  # Achsenbalken
+  geom_rect(data = bind_rows(mutate(lage_vor, x = x_achse[1]), mutate(lage_nach, x = x_achse[2])),
+            aes(xmin = x, xmax = x + balken, ymin = oben, ymax = unten), fill = "grey25") +
+  annotate("rect", xmin = x_achse[3], xmax = x_skala, ymin = 0, ymax = unten_3, fill = "grey25") +
+  # Skala und Nulllinie an Achse 3
+  annotate("segment", x = x_achse[3] - 0.05, xend = x_skala + 0.05, y = null, yend = null, linewidth = 0.6) +
+  annotate("text", x = x_skala + 0.07, y = null, label = "0", hjust = 0, size = 8 * pt, fontface = "bold") +
+  annotate("segment", x = x_skala, xend = x_skala + 0.025,
            y = null - ticks * masstab, yend = null - ticks * masstab, linewidth = 0.3) +
-  annotate("text", x = x_achse[4] + balken + 0.05, y = null - ticks * masstab,
+  annotate("text", x = x_skala + 0.04, y = null - ticks * masstab,
            label = gsub("-", "−", sprintf("%+d %%", ticks_proz)), hjust = 0, size = 7 * pt, color = grautext) +
-  # Klassennamen
-  geom_text(data = links, aes(x = x - 0.03, y = y, label = klasse), hjust = 1, size = 8 * pt) +
-  geom_label(data = gross, aes(x = x + balken + 0.02, y = (oben + unten) / 2, label = klasse),
-             hjust = 0, size = 7 * pt, fill = alpha("white", 0.7), label.size = 0,
-             label.padding = unit(0.08, "lines")) +
+  # Bedeutung der Seiten
+  annotate("text", x = x_skala + 0.23, y = 0, label = "über 0:\nmehr Emission",
+           hjust = 0, vjust = 1, size = 7 * pt, colour = grautext, lineheight = 0.9) +
+  annotate("text", x = x_skala + 0.23, y = unten_3, label = "unter 0:\nmehr Senke",
+           hjust = 0, vjust = 0, size = 7 * pt, colour = grautext, lineheight = 0.9) +
   # Netto als Klammer
-  annotate("path", x = x_achse[4] + c(0.42, 0.45, 0.45, 0.42),
+  annotate("path", x = x_skala + c(0.2, 0.23, 0.23, 0.2),
            y = c(null, null, null - (emission - senke) * masstab, null - (emission - senke) * masstab)) +
-  annotate("text", x = x_achse[4] + 0.48, y = null - (emission - senke) * masstab / 2,
-           label = paste0("netto\n", proz_text(emission - senke)), hjust = 0, size = 8 * pt, fontface = "bold",
-           lineheight = 0.9) +
-  # Achsentitel und Abschnitte
+  annotate("text", x = x_skala + 0.26, y = null - (emission - senke) * masstab / 2,
+           label = paste0("netto\n", proz_text(emission - senke)), hjust = 0, size = 8 * pt,
+           fontface = "bold", lineheight = 0.9) +
+  # Namen der Übergangsarten: Achse 1 links, Achse 2 rechts vom Balken auf weissem Grund
+  geom_text(data = links, aes(x = x_achse[1] - 0.03, y = y, label = art), hjust = 1, size = 8 * pt) +
+  geom_label(data = mitte, aes(x = x_achse[2] + balken + 0.02, y = y, label = art),
+             hjust = 0, size = 7.5 * pt, fill = alpha("white", 0.75), linewidth = 0,
+             label.padding = unit(0.08, "lines")) +
+  # Achsentitel
   annotate("text", x = x_achse + balken / 2, y = oberkante,
-           label = c("Klasse 2009", "Klasse 2018\nvor Revision", "Klasse 2018\nnach Revision", "CO2-Wirkung\nder Korrektur"),
+           label = c("Übergang 2009–2018\nvor der Revision", "Übergang 2009–2018\nnach der Revision",
+                     "Änderung der Bilanz\ndurch die Revision"),
            size = 8 * pt, fontface = "bold", vjust = 0, lineheight = 0.9) +
-  scale_y_reverse() +
-  scale_x_continuous(limits = c(0.5, 4.75)) +
+  scale_y_reverse(expand = expansion(mult = c(0.01, 0.05))) +   # unten kaum Rand, oben Platz für die Achsentitel
+  scale_x_continuous(limits = c(0.35, 3.62)) +
   coord_cartesian(clip = "off") +
   theme_bericht() +
   theme(axis.text = element_blank(), panel.grid = element_blank()) +
   labs(title = "Beim Wald wirkt die Revision am stärksten auf die CO2-Bilanz",
        subtitle = paste0("Durch Revision 4 geänderte Übergänge AS09–AS18 (",
                          zahl(anteil), " % der Punkte), ", kantone),
-       x = NULL, y = NULL,
-       caption = paste0("Breite: Achsen 1–3 Fläche (1 Punkt = 1 ha), Achse 4 CO2-Änderung in % des bewegten CO2 vor der Revision\n",
-                        "(+ = mehr Emission, − = mehr Senke). Übrige CC: ", paste(uebrige_cc, collapse = ", "), "\n",
+       x = NULL, y = NULL)
+
+# ---- Legende als Farbmatrix: Zeilen = Gruppe, Spalten = Wirkung pro ha ----
+legende <- farbe_tabelle |>
+  mutate(x = match(stufe, stufen_ha),              # Spalte 1 bis 3
+         y = 5 - match(gruppe, gruppen))           # Wald oben (4), Siedlung unten (2)
+
+abb_legende <- ggplot() +
+  geom_tile(data = legende, aes(x, y, fill = farbe), width = 0.94, height = 0.8) +
+  annotate("tile", x = 2, y = 1, width = 2.94, height = 0.8, fill = "#C8C8C8") +   # übrige: eine graue Zeile
+  scale_fill_identity() +
+  # Zeilen- und Spaltennamen, Titel
+  annotate("text", x = 0.4, y = 4:1, label = gruppen, hjust = 1, size = 7 * pt) +
+  annotate("text", x = 1:3, y = 4.6, label = stufen_ha, vjust = 0, size = 7 * pt) +
+  annotate("text", x = 2, y = 5.45, label = "CO2-Wirkung pro ha (t CO2)", vjust = 0,
+           size = 7 * pt, fontface = "bold") +
+  coord_cartesian(xlim = c(-2.5, 6.5), ylim = c(0.5, 6.2), expand = FALSE, clip = "off") +   # Mitte bei x = 2: die Farbmatrix steht mittig, die Namen links davon
+  theme_void() +
+  theme(plot.caption = element_text(size = 7.5, colour = grautext, hjust = 0.5,
+                                    margin = margin(t = 8)),
+        plot.caption.position = "plot") +
+  labs(caption = paste0("Breite: Achsen 1–2 Fläche (1 Punkt = 1 ha), Achse 3 Änderung in % des bewegten CO2 vor der Revision.\n",
+                        "Übergangsart = IPCC-Hauptkategorie 2009 nach 2018. Farbe: Gruppe und Wirkung pro ha,\n",
+                        "je dunkler, desto stärker fächert ein Band zwischen Achse 2 und 3 auf.\n",
                         "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
 
+# Diagramm und Legende untereinander (patchwork)
+abb_alluvial <- abb_baender / abb_legende + plot_layout(heights = c(1, 0.16))
+
 print(abb_alluvial)
-speichern(abb_alluvial, "co2_korrekturen_alluvial.png", hoehe = 13)
+speichern(abb_alluvial, "co2_korrekturen_alluvial.png", hoehe = 17.5, breite = 17.5)
 ```
 
 ## Fläche und CO₂-Wirkung pro Übergang (geteilte Matrix)
