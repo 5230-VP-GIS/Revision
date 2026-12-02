@@ -727,7 +727,7 @@ abb_baender <- ggplot() +
   # Namen der Übergangsarten: Achse 1 links, Achse 2 rechts vom Balken auf weissem Grund
   geom_text(data = links, aes(x = x_achse[1] - 0.03, y = y, label = art), hjust = 1, size = 8 * pt) +
   geom_label(data = mitte, aes(x = x_achse[2] + balken + 0.02, y = y, label = art),
-             hjust = 0, size = 7.5 * pt, fill = alpha("white", 0.75), linewidth = 0,
+             hjust = 0, size = 7.5 * pt, fill = alpha("white", 0.75), label.size = 0,
              label.padding = unit(0.08, "lines")) +
   # Achsentitel
   annotate("text", x = x_achse + balken / 2, y = oberkante,
@@ -764,8 +764,7 @@ abb_legende <- ggplot() +
                                     margin = margin(t = 8)),
         plot.caption.position = "plot") +
   labs(caption = paste0("Breite: Achsen 1–2 Fläche (1 Punkt = 1 ha), Achse 3 Änderung in % des bewegten CO2 vor der Revision.\n",
-                        "Übergangsart = IPCC-Hauptkategorie AS09 nach AS18. Farbe: Gruppe und Wirkung pro ha,\n",
-                        "je dunkler, desto stärker fächert ein Band zwischen Achse 2 und 3 auf.\n",
+                        "Übergangsart = IPCC-Hauptkategorie AS09 nach AS18. Farbe: Gruppe und Wirkung pro ha.\n",
                         "Daten: Arealstatistik vor und nach Revision 4 (BFS); NIR 2026, Tab. 6-4 (einfache Vorratsdifferenz)"))
 
 # Diagramm und Legende untereinander (patchwork)
