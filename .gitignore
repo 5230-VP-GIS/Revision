@@ -68,5 +68,7 @@ data/processed
 analysis/*.html
 analysis/*_files/
 output/html/
+# gerenderte Notebooks, werden ins Repo bericht kopiert
+html_githubpage/
 _freeze/
 **/*.quarto_ipynb

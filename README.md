@@ -58,3 +58,7 @@ Die Rohdaten sind nicht im Repo (zu gross). Sie liegen auf dem S-Laufwerk der FH
 - `ccxx_o` / `ccxx_r`: CC vor (original) bzw. nach (revidiert) Revision 4
 - Höhenzonen: Z1 ≤ 600 m, Z2 ≤ 1200 m, Z3 > 1200 m
 - NFI-Regionen: L1 Jura, L2 Mittelland, L3 Voralpen, L4 Alpen, L5 Alpensüdseite
+
+## GitHub Page
+
+`quarto render` rendert alle Notebooks nach `html_githubpage/` (nicht im Repo). Von dort kopiert das Repo [bericht](https://github.com/5230-VP-GIS/bericht) sie auf die Projekt-Website, siehe README dort.
